@@ -87,26 +87,16 @@
       "pinDigests": false
     },
     {
-      "description": "kubectl - group the 6 jobs, pin digest",
+      "description": "kubectl - pin digest on the jobs that reference it (grouping now comes from the single non-major group below)",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["bitnami/kubectl"],
-      "groupName": "kubectl jobs",
-      "groupSlug": "kubectl-jobs",
       "pinDigests": true
     },
     {
-      "description": "Group Helm charts (vault, longhorn and cert-manager included — proven stable)",
-      "matchDatasources": ["helm"],
-      "groupName": "helm charts",
-      "groupSlug": "helm-charts",
-      "labels": ["helm"]
-    },
-    {
-      "description": "Group GitHub Actions",
-      "matchManagers": ["github-actions"],
-      "groupName": "github actions",
-      "groupSlug": "github-actions",
-      "labels": ["github-actions"]
+      "description": "Single PR for every non-major update: one groupName puts all matching updates (docker tags and digests, helm charts, helm-values images, GitHub Actions) into the same branch/PR. Majors are excluded on purpose - they keep their own PR and never automerge. Side effect: ghcr.io/cloudnative-pg/postgresql still carries automerge:false, and a group containing any non-automerge dep will not automerge, so this single PR is human-merged by design. The previous per-domain groups (kubectl jobs / helm charts / github actions) were removed because they would each raise their own PR; their extra labels went with them since one PR can only carry one label set. Replacement and lockFileMaintenance updates can never be grouped.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest", "rollback"],
+      "groupName": "all non-major updates",
+      "groupSlug": "all-non-major"
     }
   ]
 }
