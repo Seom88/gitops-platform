@@ -29,7 +29,7 @@ dev-kubeconfig:
     {{workspace}}/.devcontainer/scripts/dev-kubeconfig.sh
 
 # Recreate the container after changing devcontainer.json or the Dockerfile.
-# Named volumes survive, so dependencies and OpenCode state are kept.
+# Named volumes survive, so dependencies and agent state are kept.
 dev-recreate:
     devcontainer up --workspace-folder {{workspace}} --docker-path {{docker_path}} --remove-existing-container
 

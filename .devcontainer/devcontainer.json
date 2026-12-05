@@ -16,37 +16,29 @@
     "source=${localEnv:HOME}/.kube/devcontainer/dev,target=/home/vscode/.kubeconfigs/dev,type=bind,readonly=true",
     "type=volume,source=gitops-ssh-known-hosts,target=/home/vscode/.ssh-known-hosts",
     "source=/dev/null,target=/workspace/.env,type=bind,readonly=true",
+    "source=/dev/null,target=/workspace/kubeconfig,type=bind,readonly=true",
     "type=volume,source=gitops-fish-history,target=/home/vscode/.local/share/fish",
-    "type=volume,source=gitops-pi,target=/home/vscode/.pi",
     "type=volume,source=gitops-engram,target=/home/vscode/.engram",
     "type=volume,source=gitops-codegraph,target=/home/vscode/.codegraph",
-    "type=volume,source=gitops-gentle-ai,target=/home/vscode/.gentle-ai",
-    "type=volume,source=gitops-opencode-data,target=/home/vscode/.local/share/opencode",
-    "type=volume,source=gitops-opencode-state,target=/home/vscode/.local/state/opencode",
-    "type=volume,source=gitops-opencode-cache,target=/home/vscode/.cache/opencode",
-    "type=volume,source=gitops-opencode-config,target=/home/vscode/.config/opencode"
+    "type=volume,source=gitops-omp,target=/home/vscode/.omp"
   ],
   "containerEnv": {
     "PROJECT_NAME": "gitops-platform",
     "GIT_CONFIG_GLOBAL": "/home/vscode/.ssh-known-hosts/gitconfig",
-    "PI_CLIPBOARD_OSC52": "1",
     "XDG_RUNTIME_DIR": "/run/user/1000",
     "WAYLAND_DISPLAY": "wayland-0"
   },
   "remoteEnv": {
     "KUBECONFIG": "/home/vscode/.kubeconfigs/prod/kubeconfig:/home/vscode/.kubeconfigs/dev/kubeconfig",
     "PNPM_HOME": "/home/vscode/.local/share/pnpm",
-    "PATH": "/home/vscode/.local/bin:/home/vscode/.local/share/pnpm/bin:/home/vscode/.local/share/pnpm:${containerEnv:PATH}",
-    "OPENCODE_CONFIG": "/workspace/.devcontainer/local-config/opencode.lmstudio.json"
+    "PATH": "/home/vscode/.local/bin:/home/vscode/.local/share/pnpm/bin:/home/vscode/.local/share/pnpm:${containerEnv:PATH}"
   },
   "runArgs": [
     "--add-host=host.docker.internal:host-gateway", 
-    "--env-file=${localWorkspaceFolder}/.env",
-    "--env=GIT_USER_NAME",
-    "--env=GIT_USER_EMAIL"
+    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env"
   ],
   "features": {},
-  "initializeCommand": "bash .devcontainer/scripts/dev-kubeconfig.sh",
+  "initializeCommand": "bash .devcontainer/scripts/dev-kubeconfig.sh && bash .devcontainer/scripts/container-env.sh",
   "postCreateCommand": "bash .devcontainer/scripts/post-create.sh",
   "postStartCommand": "bash .devcontainer/scripts/ssh-git-setup.sh && bash .devcontainer/scripts/clipboard-setup.sh"
 }

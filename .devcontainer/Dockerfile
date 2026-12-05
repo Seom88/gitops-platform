@@ -4,14 +4,16 @@
 FROM golang:1.27-bookworm AS engram
 ARG ENGRAM_VERSION=v3.6.0
 ENV GOBIN=/out
-RUN mkdir -p /out \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /out \
     && go install "github.com/Gentleman-Programming/engram/v3/cmd/engram@${ENGRAM_VERSION}" \
     && test -x /out/engram
 
 FROM mcr.microsoft.com/devcontainers/base:debian13@sha256:41ff7ce12ec45f2704f27a6e091831186ad922ec8112e6339425bfefdf5a70f9
 
 LABEL org.opencontainers.image.title="secured-gitops-tailscale-homelab devcontainer"
-LABEL org.opencontainers.image.description="Podman devcontainer with gentle-ai agents, kubectl pointed at the tailnet API server; no tailscale client, no host toolchain, no inherited credentials."
+LABEL org.opencontainers.image.description="Podman devcontainer with the omp coding agent, kubectl pointed at the tailnet API server; no tailscale client, no host toolchain, no inherited credentials."
 LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/Seom88/secured-gitops-tailscale-homelab"
 
@@ -21,19 +23,19 @@ ARG HELM_VERSION=v3.22.1
 ARG STARSHIP_VERSION=v1.27.0
 ARG NODE_VERSION=24.22.0
 ARG PNPM_VERSION=12.15.0
-ARG GENTLE_AI_VERSION=v4.2.0
-ARG GENTLE_AI_SHA256=552c1642fd10f5d96cfe9bb1cc3b66b30eb47d3074cc7ca0559b598eb086defc
 ARG VELERO_VERSION=v1.18.4
 ARG K9S_VERSION=v0.51.0
 ARG K9S_SHA256=c3752ad51a5a4015a113819c4eeb6e55a4d0e4b8e652494797532f6fc8161dd7
+ARG OMP_VERSION=v19.4.4
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Image contents: the AI agents (opencode, gentle-ai, pi, engram) plus the
-# operator toolchain (kubectl, helm, velero, k9s), node/pnpm, python3 + uv + a
-# venv, and shellcheck for the native pre-commit hook. Deliberately absent: no
-# tailscale client, no container-engine socket, no Go toolchain (engram is built
-# in a throwaway stage), and none of the host's toolchains are inherited.
+# Image contents: AI-agent support (the omp coding agent, engram memory
+# binary, codegraph) plus the operator toolchain (kubectl, helm, velero, k9s),
+# node/pnpm, python3 + uv + a venv, and shellcheck for the native pre-commit
+# hook. Deliberately absent: no tailscale client, no container-engine socket,
+# no Go toolchain (engram is built in a throwaway stage), and none of the
+# host's toolchains are inherited.
 # Cache mounts need a BuildKit-capable builder (Buildah 1.33+ / podman).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -46,7 +48,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         git \
         jq \
         less \
-        pipx \
         procps \
         ripgrep \
         wl-clipboard \
@@ -61,9 +62,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         python3 \
         python3-venv \
         python3-pip \
-    && (grep -qxF /usr/bin/fish /etc/shells || printf '%s\n' /usr/bin/fish >> /etc/shells) \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+    && (grep -qxF /usr/bin/fish /etc/shells || printf '%s\n' /usr/bin/fish >> /etc/shells)
 
 # My shell config: starship prompt (gruvbox-rainbow preset) and fish shell.
 RUN curl -fsSL https://starship.rs/install.sh | sh -s -- --yes --version "${STARSHIP_VERSION}" \
@@ -86,10 +85,13 @@ RUN curl -fsSL https://starship.rs/install.sh | sh -s -- --yes --version "${STAR
 # Fish is the login shell for the vscode user (installed via apt above).
 RUN usermod -s /usr/bin/fish vscode
 
-RUN install -d -m 700 -o vscode -g vscode /run/user/1000
-
-# Vscode's devcontainer extension expects the vscode user to have a writable home
-RUN install -d -o vscode -g vscode /home/vscode/.cache \
+# Pre-create writable state paths owned by vscode. Vscode's devcontainer
+# extension expects the vscode user to have a writable home. Podman/buildah may
+# leave /home/vscode root-owned, preventing Dev Containers lifecycle markers and
+# VS Code Server installation. Creating these paths in the image avoids needing
+# a host-side wrapper or a root ownership repair after container startup.
+RUN install -d -m 700 -o vscode -g vscode /run/user/1000 \
+    && install -d -o vscode -g vscode /home/vscode/.cache \
     && install -d -o vscode -g vscode /home/vscode/.cache/pip \
     && install -d -o vscode -g vscode /home/vscode/.cache/pycache \
     && install -d -o vscode -g vscode /home/vscode/.local \
@@ -97,31 +99,20 @@ RUN install -d -o vscode -g vscode /home/vscode/.cache \
     && install -d -o vscode -g vscode /home/vscode/.local/share/pnpm \
     && install -d -o vscode -g vscode /home/vscode/.local/share/pnpm/bin \
     && install -d -o vscode -g vscode /home/vscode/.local/state \
-    && install -d -m 0755 -o vscode -g vscode /home/vscode/.local/bin
-
-RUN install -d -m 700 -o vscode -g vscode /home/vscode/.ssh \
-    && install -d -m 700 -o vscode -g vscode /home/vscode/.kube
-
-# Pre-create writable state paths owned by vscode. Podman/buildah may leave
-# /home/vscode root-owned, preventing Dev Containers lifecycle markers and
-# VS Code Server installation. Creating these paths in the image avoids needing
-# a host-side wrapper or a root ownership repair after container startup.
-RUN install -d -o vscode -g vscode \
+    && install -d -m 0755 -o vscode -g vscode /home/vscode/.local/bin \
+    && install -d -m 700 -o vscode -g vscode /home/vscode/.ssh \
+    && install -d -m 700 -o vscode -g vscode /home/vscode/.kube \
+    && install -d -o vscode -g vscode \
         /home/vscode/.devcontainer \
         /home/vscode/.vscode-server \
         /home/vscode/.vscode-remote \
         /home/vscode/.local/share/fish \
-        /home/vscode/.pi \
         /home/vscode/.engram \
         /home/vscode/.codegraph \
-        /home/vscode/.gentle-ai \
-        /home/vscode/.local/share/opencode \
-        /home/vscode/.local/state/opencode \
-        /home/vscode/.cache/opencode \
-        /home/vscode/.config/opencode \
+        /home/vscode/.omp \
         /home/vscode/.ssh-known-hosts
 
-# Prebuilt engram (the engram MCP plugin hardcodes this path).
+# Prebuilt engram; the omp MCP entry in ~/.omp/agent/mcp.json points at this absolute path.
 COPY --from=engram --chown=vscode:vscode /out/engram /home/vscode/.local/bin/engram
 
 # K8s
@@ -159,16 +150,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
 ENV PYTHONPYCACHEPREFIX=/home/vscode/.cache/pycache
 
 ENV VIRTUAL_ENV=/opt/venv \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 RUN python3 -m venv "${VIRTUAL_ENV}" \
     && chown -R vscode:vscode "${VIRTUAL_ENV}"
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
-
-# My slop config
-RUN curl -fsSL https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/scripts/install.sh | bash
 
 USER vscode
 RUN --mount=type=cache,target=/home/vscode/.cache/pip,uid=1000,gid=1000 \
@@ -194,13 +181,21 @@ RUN curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "${FNM_
 # pnpm. PNPM_HOME and its bin/ are pre-created as vscode above: the cache mount
 # below only creates $PNPM_HOME/store, and if it also had to create the parent
 # it would leave it root-owned, making `pnpm setup` fail to create bin/.
-RUN npm install -g pnpm@${PNPM_VERSION} \
+RUN --mount=type=cache,target=/home/vscode/.npm,uid=1000,gid=1000 \
+    npm install -g pnpm@${PNPM_VERSION} \
     && pnpm setup \
     && pnpm --version
 
-# Install opencode and pi agent
+# Install codegraph
 RUN --mount=type=cache,target=/home/vscode/.local/share/pnpm/store,uid=1000,gid=1000 \
     set -eu \
-    && pnpm add -g --allow-build=@opencode/cli @opencode/cli \
-    && pnpm add -g @colbymchenry/codegraph@1.6.2 \
-    && pnpm add -g --ignore-scripts @earendil-works/pi-coding-agent 
+    && pnpm add -g @colbymchenry/codegraph@1.6.2
+
+# omp (oh-my-pi) coding agent: official standalone installer, release-pinned,
+# SHA-256-verified downloads (https://omp.sh/docs/install). The installer
+# script itself is not version-pinned — same precedent as the fnm installer.
+RUN set -eu \
+    && curl -fsSL https://omp.sh/install | sh -s -- --binary --ref "${OMP_VERSION}" \
+    && omp --version \
+    && mkdir -p ~/.config/fish/completions \
+    && omp completions fish > ~/.config/fish/completions/omp.fish

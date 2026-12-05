@@ -1,6 +1,6 @@
 # Devcontainer — Isolated AI Agent Environment
 
-A Podman devcontainer for running AI coding agents (opencode, gentle-ai) against this repository with a deliberately restricted view of the world. Design rationale: [ADR-026](adrs/026-devcontainer-ai-agents.md).
+A Podman devcontainer for running the omp coding agent against this repository with a deliberately restricted view of the world. Design rationale: [ADR-026](adrs/026-devcontainer-ai-agents.md).
 
 ## Security model
 
@@ -14,7 +14,7 @@ A Podman devcontainer for running AI coding agents (opencode, gentle-ai) against
 | Tailscale | Not installed — network rides the host client via NAT |
 | Cluster (prod) | **Read-only** via dedicated SA `dev-agents`: resources get/list/watch + pod logs, **no Secrets, no ConfigMaps, no exec/attach/portforward, no writes**; token expires (~24h) |
 | Cluster (dev) | **Full access** via a staged copy of `DEVCONTAINER_DEV_KUBECONFIG`. This credential can write to the dev cluster; it is never used for prod. |
-| `.env` (container environment) | **Readable from inside the container** — never place cluster credentials there |
+| `.env` (container environment) | **Not injected** — the container receives only the generated `container-env` (git identity); the `.env` itself never crosses into the container |
 | Internet | Yes (pnpm, agents) |
 
 The host prod admin kubeconfig is never mounted directly. `devcontainer.json` runs `.devcontainer/scripts/dev-kubeconfig.sh` as `initializeCommand` on the host before the container is created (and on subsequent starts). The script stages:
@@ -28,7 +28,7 @@ The staged prod kubeconfig must use the **direct API server**, not the Tailscale
 
 The dev kubeconfig must contain only dev-cluster credentials (do not point it at a file that also carries prod admin contexts) and should be self-contained (embedded certificate data), because it is copied into the container as-is.
 
-`runArgs` passes the repo-root `.env` with `--env-file` and explicitly forwards `GIT_USER_NAME` and `GIT_USER_EMAIL` from that file into the container. Any value in the file is readable from inside the container — through `podman inspect` on the host and through `/proc/*/environ` in the container — so it must hold only agent API keys and the git identity, never cluster credentials.
+`runArgs` no longer passes the repo-root `.env`. `initializeCommand` runs `container-env.sh` on the host, which writes `.devcontainer/local-config/container-env` (gitignored) holding only `GIT_USER_NAME` and `GIT_USER_EMAIL`; that generated file is what `--env-file` receives. The full `.env` — which also holds provider API keys and `DEVCONTAINER_PROD_ADMIN_KUBECONFIG` — stays host-only: previously every value in it was readable from inside the container, through `podman inspect` on the host and through `/proc/*/environ` in the container.
 
 SSH exposure is narrow: only `${localEnv:HOME}/.ssh/id_ed25519` is mounted, read-only at `/home/vscode/.ssh/id_ed25519`. A writable `known_hosts`, generated `ssh_config`, and container-specific Git global config live on the `gitops-ssh-known-hosts` volume; `GIT_CONFIG_GLOBAL` points Git at that file for every process, avoiding reliance on a writable home `.gitconfig`. The Git config points `core.sshcommand` at the generated SSH config and stores `GIT_USER_NAME` / `GIT_USER_EMAIL`. Set `GIT_SSH_KEY` to override key selection; the selected key is validated with `ssh-keygen -y`.
 
@@ -83,6 +83,14 @@ Everyday recipes:
 - `just dev-build` — build the image without starting the container
 - `just dev-kubeconfig` — prepare/refresh both kubeconfigs manually
 
+## Model config (omp)
+
+omp's model config is **not** in the repo. It lives at `/home/vscode/.omp/agent/config.yml` on the `gitops-omp` named volume — drop it in once, or just run `omp` and complete its setup wizard (provider sign-in, `/model`). `post-create.sh` warns if the config is missing. It persists across recreates (`just dev-recreate` keeps the volumes). Provider credentials do not come from the repo `.env` (it is not injected into the container): complete the wizard sign-in (credentials are stored on the `gitops-omp` volume) or put API keys in `config.yml` on the same volume.
+
+## Memory (engram)
+
+The engram memory binary is prebuilt at `/home/vscode/.local/bin/engram` (built in a throwaway Dockerfile stage). `post-create.sh` registers it for omp as a **user-scope MCP server** in `~/.omp/agent/mcp.json` (gitops-omp volume) — idempotently, never clobbering an existing entry. The registration uses engram's documented agent-agnostic `engram mcp` stdio route with the `--tools=agent` profile (no omp-specific plugin exists). The memory DB lives at `~/.engram` on the `gitops-engram` volume, so memory persists across recreates. Inside omp the tools appear as `mcp__engram_*`; verify with `/mcp list`.
+
 ## Toolchain
 
 The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfile`, `.dockerignore`), on `mcr.microsoft.com/devcontainers/base:debian13` pinned by digest. It ships:
@@ -92,6 +100,7 @@ The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfi
 - python3 with uv and a virtualenv at `/opt/venv`
 - shellcheck, jq/yq, ripgrep
 - fish and starship (gruvbox-rainbow preset)
+- omp (oh-my-pi) `v19.4.4` — coding agent, at `/home/vscode/.local/bin/omp`
 - engram prebuilt at `/home/vscode/.local/bin/engram`
 
 Deliberately absent: the Tailscale client, any container-engine socket, a host Go toolchain, trivy, and `just` (a host-side convenience only).
@@ -121,6 +130,22 @@ kubectl delete pod <x>            # prod: Forbidden
 
 Both kubeconfigs are mounted read-only, so `kubectl config use-context` cannot persist a switch. Use the dev context explicitly: `kubectl --context <dev-context> ...` or `KUBECONFIG=/home/vscode/.kubeconfigs/dev/kubeconfig kubectl ...`.
 
+## Plugins
+
+`post-create.sh` installs the `pi-freeflow` plugin at user scope (on the `gitops-omp` volume): a thin provider extension (model list + relay proxy) that supplies the `freeflow/*` model roles referenced by `modelRoles` in omp config. The install is idempotent — skipped when already present — and a failed install warns instead of aborting container creation.
+
+## Agent permissions (omp)
+
+The container's omp enforces its safety policy through the committed **project layer** `.omp/config.yml` at the repo root. Layer order (high → low): runtime flags → `--config` overlay → project `.omp/config.yml` → global `~/.omp/agent/config.yml` → defaults. Inside the container the global config lives on the `gitops-omp` volume and starts from omp's wizard defaults (`approvalMode: yolo`), so the project layer is what actually applies the policy:
+
+- `tools.approvalMode: write` — `read`/`write` run automatically; every `exec` (bash, eval, browser, task…) prompts.
+- `tools.restrictedFolders` — `~/.ssh`, `~/.kubeconfigs`, `~/.aws`, `~/.config/gcloud`, `~/.config/Code`: every read, write, edit, search or command rooted there prompts in any mode, and is refused in headless runs and subagents. Paths use `~`, so the same list covers the container home (`/home/vscode`) and a host clone.
+- `tools.approval.eval: deny` — the `eval` tool is blocked outright.
+- `bash.patterns` — deny `rm -rf /` and piped `curl`/`wget`.
+- `toolInterceptor` — judge-gated block when a `read` call targets anything matching `.env`, `secret`, `.pem`, SSH keys, vaults, tfvars, `.kubeconfigs`/`.kube/`.
+
+`tools.restrictedFolders` is replaced wholesale by the project layer, so the list carries every folder to protect (the host global's entries are included via `~`). Boundary: approvals gate omp tool calls, not the OS — `git`/`kubectl` subprocesses still use the mounted SSH key and the staged SA kubeconfigs; what the policy blocks is the agent reading, searching or editing those paths through its own tools. Note: `bash.patterns` match the whole command string as a glob, so a compound like `echo x; rm -rf /` slips past the deny list — the `write` approval tier (every exec prompts) is the backstop for those.
+
 ## Troubleshooting
 
 - **`initializeCommand` fails with "must not be inside the staging directory" or "inside the repo tree"**: move `DEVCONTAINER_PROD_ADMIN_KUBECONFIG` outside the repo and the staging directory, update `.env`, then retry. The container is not created until the security check passes.
@@ -131,4 +156,4 @@ Both kubeconfigs are mounted read-only, so `kubectl config use-context` cannot p
 - **Token expired errors (401) on prod**: run `just dev-kubeconfig`; the running container picks up the new file through the bind mount.
 - **Git over SSH fails**: `~/.ssh/id_ed25519` is absent, so git falls back to the default identity and authentication fails — place the key on the host and restart the container.
 - **Container creation fails because the `wayland-0` bind source does not exist**: the host has no Wayland socket at `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` (X11, TTY or SSH session). The mount is unconditional. Log in to a Wayland session, or export both variables in the environment VS Code inherits, and recreate the container.
-- **`.env` missing**: `devcontainer up` passes it with `--env-file` and fails if absent. Run `just secrets-init` (or copy `.env.example` to `.env`) and fill in the values.
+- **`.env` missing**: the host-side scripts (`dev-kubeconfig.sh`, `container-env.sh`) read it; the container no longer does. `container-env.sh` still writes an empty-identity `container-env` so creation does not fail. Run `just secrets-init` (or copy `.env.example` to `.env`) and fill in the values for host-side kubeconfig staging and the git identity.

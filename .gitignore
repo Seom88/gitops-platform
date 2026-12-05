@@ -17,3 +17,6 @@ kubeconfig
 odd/
 .codegraph/
 .gga
+
+# Local-only model configs (LM Studio etc.) — live in the named volumes, never in the repo
+.devcontainer/local-config/
