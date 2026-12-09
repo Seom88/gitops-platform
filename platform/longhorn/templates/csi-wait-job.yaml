@@ -52,7 +52,7 @@ spec:
           # `kubectl jobs` group. Bitnami publishes only `latest` for kubectl
           # (holds kubectl 1.37.0, image build 2026-09-03) — digest is the pin.
           # Refresh: skopeo inspect docker://bitnami/kubectl:latest | jq -r .Digest
-          image: bitnami/kubectl:latest@sha256:2e3118eead7cc4090a4a682f39b6532e8788955b3560e24694255d5bf6760e07
+          image: bitnami/kubectl:latest@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
           command:
             - /bin/bash
             - -ec
