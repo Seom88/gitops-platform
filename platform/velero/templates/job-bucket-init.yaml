@@ -57,7 +57,7 @@ spec:
           # Digest-pinned (fail-closed Trivy gate); Renovate-tracked (regex manager
           # covers platform/*/templates). Refresh:
           # skopeo inspect docker://amazon/aws-cli:<tag> | jq -r .Digest
-          image: amazon/aws-cli:2.42.5@sha256:4e569d37c0b93893f660946f9b00a442b1172b1c4ba86338a3a1af3937ed62b5
+          image: amazon/aws-cli:2.43.5@sha256:3919b7efc68a94246b3b602a2dfb80ebfe4335374bce8132ba2f5fea6892e184
           imagePullPolicy: IfNotPresent
           env:
             - name: AWS_EC2_METADATA_DISABLED
