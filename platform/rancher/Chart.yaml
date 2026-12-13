@@ -12,5 +12,5 @@ maintainers:
     url: https://github.com/Seom88
 dependencies:
   - name: rancher
-    version: 2.15.3
+    version: 2.16.0
     repository: https://releases.rancher.com/server-charts/stable
