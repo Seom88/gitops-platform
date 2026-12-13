@@ -1,9 +1,9 @@
 dependencies:
 - name: immich
   repository: oci://ghcr.io/immich-app/immich-charts
-  version: 0.13.4
+  version: 0.12.1
 - name: cilium-policy-lib
   repository: file://../../platform/cilium-policy-lib
   version: 0.1.0
-digest: sha256:a6ad60c0857608a0fff6082c0639bdb5464e85f5f6ac8b32e91c45b2f56bb7e7
-generated: "2026-12-13T01:06:30.938731675Z"
+digest: sha256:ed3a24aedd3eda7fd9b9d30e310602fee9a38055b61818722d996f04d0d02c41
+generated: "2026-12-13T18:20:43.967390138-05:00"

@@ -7,8 +7,15 @@ maintainers:
   - name: Seom88
     url: https://github.com/Seom88
 dependencies:
+  # Pinned below 0.13.0: chart 0.13.x ships a root values.schema.json whose
+  # $defs.common is an external $ref to the bjw-s common schema on
+  # raw.githubusercontent.com, which Helm v4 (and ArgoCD repo-server) reject
+  # with "external schema $ref resolution is not supported". 0.12.1 has no
+  # root schema and renders identical manifests with this values.yaml
+  # (image tags are pinned in values.yaml); see immich-charts issue #387.
+  # Do not bump past 0.12.x until upstream vendors the common schema.
   - name: immich
-    version: 0.13.4
+    version: 0.12.1
     repository: oci://ghcr.io/immich-app/immich-charts
   - name: cilium-policy-lib
     version: 0.1.0
