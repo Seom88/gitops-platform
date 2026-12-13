@@ -53,6 +53,11 @@ jobs:
       - name: Lint platform + shared library charts
         run: ./scripts/lint-charts.sh platform/*/ charts/*/
 
+      # ref:HEAD archives the committed tree, so lock mutations from the
+      # lint step above (in-place `dependency update`) cannot mask drift.
+      - name: Clean-checkout render matrix (no vendored deps)
+        run: ./scripts/check-render-matrix.sh ref:HEAD
+
       - name: ShellCheck scripts
         env:
           SCRIPTS_STRICT: "1"

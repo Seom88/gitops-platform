@@ -15,5 +15,9 @@ helm_repos_ensure() {
   helm repo add hashicorp https://helm.releases.hashicorp.com >/dev/null 2>&1 || true
   helm repo add rancher https://releases.rancher.com/server-charts/stable >/dev/null 2>&1 || true
   helm repo add aquasecurity https://aquasecurity.github.io/helm-charts >/dev/null 2>&1 || true
+  # nextcloud + velero upstreams: `dependency update` resolves these by URL,
+  # but `dependency build` (lock-exact) requires a registered repo definition.
+  helm repo add nextcloud https://nextcloud.github.io/helm/ >/dev/null 2>&1 || true
+  helm repo add vmware-tanzu https://vmware-tanzu.github.io/helm-charts >/dev/null 2>&1 || true
   helm repo update >/dev/null 2>&1 || true
 }

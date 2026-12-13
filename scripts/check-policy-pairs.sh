@@ -47,17 +47,73 @@ render() {
     --skip-schema-validation "$@"
 }
 
-render monitoring platform/monitoring monitoring templates/cilium-networkpolicies.yaml > "$tmpdir/monitoring.yaml"
-render nextcloud apps/nextcloud nextcloud templates/cilium-networkpolicies.yaml > "$tmpdir/nextcloud.yaml"
-render immich apps/immich immich templates/cilium-networkpolicies.yaml > "$tmpdir/immich.yaml"
-render kepler platform/kepler kepler templates/cilium-networkpolicy.yaml > "$tmpdir/kepler.yaml"
-render rancher platform/rancher cattle-system templates/cilium-networkpolicies.yaml > "$tmpdir/rancher.yaml"
-render longhorn platform/longhorn longhorn-system templates/cilium-networkpolicies.yaml > "$tmpdir/longhorn.yaml"
-render trivy-operator platform/trivy-operator trivy-system templates/cilium-networkpolicies.yaml > "$tmpdir/trivy-operator.yaml"
-render velero platform/velero velero templates/cilium-networkpolicies.yaml \
-  --set s3.tailnetFqdn=s3-validate.invalid > "$tmpdir/velero.yaml"
+# Auto-discovery: every chart whose values.yaml enables
+# ciliumNetworkPolicy.ingress.scrape is a consumer of the pair, so a new app is
+# covered without editing this script (that hardcoded list is how longhorn,
+# trivy-operator and velero drifted out of the gate).
+pairs="$tmpdir/pairs.tsv"
+python3 - > "$pairs" <<'PY' || fail "policy pairs: could not discover scrape consumers"
+import glob
+import os
+import sys
 
-python3 - "$tmpdir" <<'PY' || fail "policy pair drift: app scrape ingress ports not covered by monitoring cluster egress"
+import yaml
+
+seen = set()
+for path in sorted(glob.glob("apps/*/values.yaml") + glob.glob("platform/*/values.yaml")):
+    chart = os.path.dirname(path)
+    with open(path) as fh:
+        values = yaml.safe_load(fh) or {}
+    cnp = values.get("ciliumNetworkPolicy") or {}
+    scrape = (cnp.get("ingress") or {}).get("scrape") or {}
+    # values-dev tripwire: discovery renders values.yaml (prod). If a dev
+    # overlay ever touches the scrape block or disables the trio, fail
+    # loudly instead of silently not covering the dev variant — extend
+    # this script to render the overlay rather than weakening the gate.
+    dev_path = os.path.join(os.path.dirname(path), "values-dev.yaml")
+    if os.path.exists(dev_path):
+        with open(dev_path) as fh:
+            dev_cnp = (yaml.safe_load(fh) or {}).get("ciliumNetworkPolicy") or {}
+        dev_scrape = (dev_cnp.get("ingress") or {}).get("scrape")
+        if dev_scrape is not None or dev_cnp.get("enabled") is False:
+            print(f"❌ {chart}: values-dev.yaml overrides ciliumNetworkPolicy scrape/enabled — extend check-policy-pairs.sh to render the dev variant", file=sys.stderr)
+            sys.exit(1)
+    if not cnp.get("enabled") or not scrape.get("enabled"):
+        continue
+    if not cnp.get("namespace"):
+        print(f"❌ {chart}: ciliumNetworkPolicy.namespace is required", file=sys.stderr)
+        sys.exit(1)
+    # An enabled scrape with no ports renders UNRESTRICTED (cilium-policy-lib
+    # only emits toPorts when ports is set) — that must never pass silently.
+    if not scrape.get("ports"):
+        print(f"❌ {chart}: ingress.scrape.enabled but no ports declared (would render unrestricted)", file=sys.stderr)
+        sys.exit(1)
+    # Render output is keyed by chart basename ($tmpdir/<name>.yaml), so a
+    # basename shared by apps/ and platform/ would silently overwrite.
+    base = os.path.basename(chart)
+    if base in seen:
+        print(f"❌ {chart}: duplicate chart basename '{base}' — pairs render files would collide", file=sys.stderr)
+        sys.exit(1)
+    seen.add(base)
+    templates = sorted(glob.glob(os.path.join(chart, "templates", "cilium-networkpolic*.yaml")))
+    if len(templates) != 1:
+        print(f"❌ {chart}: expected exactly one templates/cilium-networkpolic*.yaml, found {templates}", file=sys.stderr)
+        sys.exit(1)
+    ports = [str(p) for p in scrape.get("ports") or []]
+    print("\t".join((os.path.basename(chart), chart, cnp["namespace"], os.path.basename(templates[0]), ",".join(ports))))
+PY
+
+render monitoring platform/monitoring monitoring templates/cilium-networkpolicies.yaml > "$tmpdir/monitoring.yaml"
+while IFS=$'\t' read -r name chart ns template _ports; do
+  [ -n "$name" ] || continue
+  extra=()
+  case "$chart/" in
+    platform/velero/|platform/ts-operator/) extra=(--set s3.tailnetFqdn=s3-validate.invalid) ;;
+  esac
+  render "$name" "$chart" "$ns" "templates/$template" "${extra[@]}" > "$tmpdir/$name.yaml"
+done < "$pairs"
+
+python3 - "$tmpdir" "$pairs" <<'PY' || fail "policy pair drift: app scrape ingress ports not covered by monitoring cluster egress"
 import sys
 from pathlib import Path
 
@@ -105,23 +161,29 @@ if not cluster:
     print("❌ monitoring: no egress rule toEntities: [cluster] — nothing can be scraped", file=sys.stderr)
     sys.exit(1)
 
-# 2) each consumer chart: ingress rules whose fromEndpoints is the monitoring ns.
-charts = (
-    ("nextcloud", "nextcloud.yaml"),
-    ("immich", "immich.yaml"),
-    ("kepler", "kepler.yaml"),
-    ("rancher", "rancher.yaml"),
-    ("longhorn", "longhorn.yaml"),
-    ("trivy-operator", "trivy-operator.yaml"),
-    ("velero", "velero.yaml"),
-)
+# 2) each discovered consumer: ingress rules whose fromEndpoints is the monitoring ns.
+rows = [line.split("\t") for line in Path(sys.argv[2]).read_text().splitlines() if line]
+if not rows:
+    print("❌ no chart declares ciliumNetworkPolicy.ingress.scrape — nothing to pair", file=sys.stderr)
+    sys.exit(1)
+
 drift = False
-for name, f in charts:
+for row in rows:
+    name = row[0]
+    expected_ns = row[2] if len(row) > 2 else None
+    expected = expand(filter(None, (row[4] if len(row) > 4 else "").split(",")))
+    f = f"{name}.yaml"
     scraped = set()
     unrestricted = False
     found = False
     for d in docs(f):
         if d.get("kind") != "CiliumNetworkPolicy":
+            continue
+        # A policy rendered into the wrong namespace allows nothing in the
+        # declared one, even if its rules look right.
+        if expected_ns and (d.get("metadata") or {}).get("namespace") != expected_ns:
+            print(f"❌ {name}: policy {(d.get('metadata') or {}).get('name')} namespace {(d.get('metadata') or {}).get('namespace')!r} != declared {expected_ns!r}", file=sys.stderr)
+            drift = True
             continue
         for rule in d.get("spec", {}).get("ingress") or []:
             fe = rule.get("fromEndpoints") or []
@@ -133,6 +195,15 @@ for name, f in charts:
                     scraped |= rule_ports(rule)
     if not found:
         print(f"❌ {name}: no ingress rule allows scraping from monitoring", file=sys.stderr)
+        drift = True
+        continue
+    if unrestricted and expected:
+        print(f"❌ {name}: scrape ingress is unrestricted (no toPorts) but values declare ports {sorted(expected)}", file=sys.stderr)
+        drift = True
+        continue
+    missing_render = sorted(expected - scraped)
+    if missing_render:
+        print(f"❌ {name}: values declare scrape ports {missing_render} but the render does not allow them", file=sys.stderr)
         drift = True
         continue
     missing = sorted(p for p in scraped if p not in cluster)
