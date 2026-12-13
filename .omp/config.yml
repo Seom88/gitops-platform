@@ -1,0 +1,35 @@
+# omp project-layer settings for this repository.
+#
+# Layer order (high -> low): runtime flags -> --config overlays -> project
+# .omp/config.yml -> global ~/.omp/agent/config.yml -> defaults.
+# Inside the devcontainer the global config lives on the gitops-omp volume and
+# starts from omp's wizard defaults (approvalMode yolo), so this layer is what
+# actually enforces the safety policy for agent sessions in this workspace.
+# Mirrors the host global tools policy; paths use ~ so the same list protects
+# the host home and the container home (/home/vscode).
+tools:
+  approvalMode: write
+  restrictedFolders:
+    - ~/.ssh
+    - ~/.kubeconfigs
+    - ~/.aws
+    - ~/.config/gcloud
+    - ~/.config/Code
+  approval:
+    eval: deny
+bash:
+  patterns:
+    - match: "rm -rf /"
+      approval: deny
+    - match: "curl * | *"
+      approval: deny
+    - match: "wget * | *"
+      approval: deny
+toolInterceptor:
+  enabled: true
+  rules:
+    - tools: read
+      pattern: "\\.env|secret|\\.pem|id_rsa|id_ed25519|ansible.?vault|terraform.*\\.tfvars|\\.kubeconfigs|\\.kube/|vault"
+      question: "¿Este archivo contiene secretos o credenciales (ansible, .env, k8s, terraform, claves SSH)? Confirma antes de leerlo."
+      threshold: 0.7
+      message: "Archivo sensible detectado: posible secreto. Solo léelo si es estrictamente necesario."

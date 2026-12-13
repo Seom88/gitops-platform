@@ -10,8 +10,47 @@
 # `hostname` is the URL users (and the local cluster agent) use: the
 # MagicDNS FQDN on the tailnet. Dev override lives in values-dev.yaml.
 
+# Cilium policies rendered by platform/cilium-policy-lib (ADR-014). Deny-by-default.
+# Namespace cattle-system; Rancher's runtime-created namespaces are out of scope
+# (ADR-027, recorded uncovered in docs/roadmap.md).
 ciliumNetworkPolicy:
   enabled: true
+  namespace: cattle-system
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    # Intra-cattle-system (rancher <-> rancher-webhook / shell jobs), unrestricted.
+    intraNamespace: true
+    extra:
+      # World/https: Fleet clones configured git repos and Rancher reaches
+      # catalogs/external APIs — the only route out of this namespace.
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # Intra-cattle-system, unrestricted.
+    intraNamespace: true
+    extra:
+      # Tailscale proxy (ADR-018, the only route in for users).
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+              k8s:tailscale.com/managed: "true"
+        toPorts:
+          - ports:
+              - port: "80"
+                protocol: TCP
+    # rancher-webhook (8443/9443 advertised) + rancher's own 443; kubelet probes on 80/443.
+    probes: ["443", "444", "8443", "9443", "80"]
+    # Monitoring scrape on 443 (paired with monitoring clusterPorts 443).
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["443"]
 
 developmentApp:
   enabled: false

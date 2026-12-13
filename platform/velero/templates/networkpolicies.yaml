@@ -56,7 +56,7 @@ spec:
     - Egress
   egress:
     # RustFS S3 API on the tailnet (FQDN-independent, K8s mirror of the Cilium
-    # toCIDR rule in velero-allow-egress-cilium). DNS stays the resolution
+    # toCIDR rule in velero-allow-egress). DNS stays the resolution
     # path — no /etc/hosts pin. 8443 (console UI) intentionally excluded:
     # Velero only speaks the S3 API on 443.
     - to:

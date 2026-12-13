@@ -17,3 +17,8 @@ kubeconfig
 odd/
 .codegraph/
 .gga
+# Engram project marker (local project id/name) — never commit
+.engram-project
+
+# Local-only model configs (LM Studio etc.) — live in the named volumes, never in the repo
+.devcontainer/local-config/

@@ -3,8 +3,17 @@
 # Tag stays for Renovate (docker datasource bumps tag+digest together).
 image: docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
 
+# Cilium policies: dns + egress via platform/cilium-policy-lib (ADR-014); the
+# ingress stays hand-written below because it is templated from .Values.consumers
+# (one dynamic rule per consumer namespace on 6379), which the lib trio does not
+# cover. Deny-by-default.
 ciliumNetworkPolicy:
   enabled: true
+  namespace: valkey
+  dns: true
+  egress:
+    apiserver: true
+    # Valkey initiates no egress beyond DNS and apiserver health/status lookups.
 
 # Namespaces allowed to reach the cache on 6379. immich uses redis db0
 # (Bull queues); nextcloud uses dbindex 1 (config in apps/nextcloud/values.yaml).

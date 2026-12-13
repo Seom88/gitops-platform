@@ -1,0 +1,6 @@
+dependencies:
+- name: cilium-policy-lib
+  repository: file://../../platform/cilium-policy-lib
+  version: 0.1.0
+digest: sha256:fa8685b7ca2d52f57f14177b164021b5782985c81a8aa02c142600514b1050b7
+generated: "2026-12-13T01:40:01.483172364Z"

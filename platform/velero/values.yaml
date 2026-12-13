@@ -1,5 +1,37 @@
 ciliumNetworkPolicy:
   enabled: true
+  namespace: velero
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    # S3/RustFS egress (toFQDNs tailnetFqdn + toCIDR tailnetIp, both :443) is
+    # injected at render time by templates/cilium-networkpolicies.yaml — it
+    # needs `required` on s3.tailnetFqdn/s3.tailnetIp (no literal fallback).
+    extra:
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+      # Cluster-internal backups (PVC snapshots via kubelet/API)
+      - toEntities:
+          - host
+          - remote-node
+          - cluster
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # Cilium health/probe — narrowed to 8085 TCP (velero metrics)
+    probes: ["8085"]
+    # Prometheus scraping the velero metrics endpoint (8085)
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["8085"]
 
 # S3 backend — single source for the URL: gitops/values.yaml
 # sharedS3.tailnetFqdn (literal) -> gitops/templates/platform/00-velero.yaml

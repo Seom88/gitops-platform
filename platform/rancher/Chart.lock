@@ -2,5 +2,8 @@ dependencies:
 - name: rancher
   repository: https://releases.rancher.com/server-charts/stable
   version: 2.16.0
-digest: sha256:a6069e0c8025bb732990ba64fdf5d0792c352b6c962860a736a15fe44d73a729
-generated: "2026-12-09T22:43:59.644807797Z"
+- name: cilium-policy-lib
+  repository: file://../cilium-policy-lib
+  version: 0.1.0
+digest: sha256:aedee2392840a7d7fabb50443ddf9d889e7c7207c023012af7c0f0751617ba0e
+generated: "2026-12-13T01:40:08.615477523Z"

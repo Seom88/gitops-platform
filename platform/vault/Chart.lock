@@ -2,5 +2,8 @@ dependencies:
 - name: vault
   repository: https://helm.releases.hashicorp.com
   version: 0.35.0
-digest: sha256:e384ba38aeaa7b90f24b8c7214c1235fb3bb28da77bdeaf6b8a465eac7e91a39
-generated: "2026-12-09T22:44:10.08847122Z"
+- name: cilium-policy-lib
+  repository: file://../cilium-policy-lib
+  version: 0.1.0
+digest: sha256:d25418f1d73aa5b86857a45afa0e19acb8e96e2c027fc364a9e72ada3feb6a89
+generated: "2026-12-13T01:35:31.290231853Z"

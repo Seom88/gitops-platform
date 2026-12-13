@@ -93,6 +93,15 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+            # Drift fix: the ingress twin above allows scraping from the
+            # monitoring namespace on 8000+9187, but this egress side only had
+            # 5432. Allow both metrics ports so the scrape flow works
+            # end-to-end inside monitoring (Prometheus itself is covered by
+            # monitoring-allow-egress clusterPorts, where 8000 was added too).
+            - port: "8000"
+              protocol: TCP
+            - port: "9187"
+              protocol: TCP
 ---
 # Egress twin of the replication rule above. monitoring-allow-egress selects
 # every pod in the namespace but carries no 5432, so without this the

@@ -389,8 +389,120 @@ kube-prometheus-stack:
 # Grafana Alloy — log shipper for Loki
 # Deployed as a DaemonSet: discovers local pods via discovery.kubernetes, filters to own node,
 # tails /var/log/pods host mount via loki.source.kubernetes, and forwards to Loki gateway.
+# Cilium policies rendered by platform/cilium-policy-lib (ADR-014). Deny-by-default;
+# the trio is dns + egress + ingress. Custom additive policies live in
+# grafana-database-networkpolicy.yaml (hand-written, not migrated).
 ciliumNetworkPolicy:
   enabled: true
+  namespace: monitoring
+  # Wave -1 with the rest of the DB set (Cluster, store, hook): the policies
+  # must exist before the CNPG pods start talking.
+  syncWave: "-1"
+  dns: true
+  egress:
+    apiserver: true  # Alloy & prometheus-operator discovery, ServiceMonitors
+    hubble: true  # hubble-relay 4244 (optional observability)
+    # Intra-monitoring: alloy -> loki 3100, prometheus 9090, grafana 3000,
+    # alertmanager 9093/9094, kube-state-metrics 8080. Pod ports only:
+    # 80->3000/3100 post-DNAT; 80 never matches.
+    # (No RustFS/S3 egress here: Loki moved to local `filesystem` storage on
+    # 2026-10-26. Grafana's CNPG Barman backups reach RustFS through the
+    # dedicated `grafana-backup-to-rustfs-s3` policy in
+    # grafana-database-networkpolicy.yaml, scoped to the DB pods.)
+    intraNamespace: ["3100", "9090", "9093", "9094", "8080", "3000"]
+    # Prometheus scraping: allow egress to any pod in cluster on scrape ports
+    # (9100 node-exporter, 8080 kube-state-metrics, 9090, 9153 coredns, 10250
+    # kubelet, 9187 CNPG metrics). Uses toEntities cluster to avoid enumerating
+    # every namespace/selector — Hubble will show flows per-identity.
+    # Cilium metrics (9962 agent, 9963 operator, 9964 envoy, 9965 hubble,
+    # 9966 relay). Immich server metrics (8081 metrics-api, 8082 metrics-ms).
+    # Kepler energy metrics (28282 — ADR-025).
+    clusterPorts:
+      - "9100"
+      - "8080"
+      - "8081"
+      - "8082"
+      - "9187"
+      - "9090"
+      - "9153"
+      - "10250"
+      - "3100"
+      - "7946"
+      - "9327"
+      - "8085"
+      - "28282"
+      - "9962"
+      - "9963"
+      - "9964"
+      - "9965"
+      - "9966"
+      # Drift fixes (the "Prometheus scraea apps" flow is declared on both
+      # sides and had drifted): the ingress side allows monitoring -> apps on
+      # 8000+9187, so the egress side needs 8000 (CNPG metrics); rancher's
+      # ingress flow monitoring -> 443 needs 443 here.
+      - "8000"
+      - "443"
+      # Longhorn metrics: its ingress allows monitoring -> 9500; keep both
+      # sides declared even while serviceMonitor is disabled (ADR-014 pair).
+      - "9500"
+    extra:
+      # Grafana plugins - grafana.com:443 for GF_INSTALL_PLUGINS
+      - toFQDNs:
+          - matchName: grafana.com
+          - matchPattern: "*.grafana.com"
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+            rules:
+              dns:
+                - matchPattern: grafana.com
+                - matchPattern: "*.grafana.com"
+                - matchPattern: "*.grafana.org"
+  ingress:
+    # Intra-monitoring (prometheus, alloy, loki, grafana talk among themselves)
+    # — narrowed to loki 3100, prom 9090, alertmanager 9093/9094, grafana 3000,
+    # kube-state-metrics 8080.
+    intraNamespace: ["3100", "9090", "9093", "9094", "3000", "8080"]
+    extra:
+      # Allow scraping from prometheus pods anywhere in cluster (node-exporter,
+      # kube-state-metrics, loki, coredns). Prometheus lives in monitoring, but
+      # Cilium identity is cluster-scoped — use cluster entity for health checks.
+      - fromEntities:
+          - cluster
+        toPorts:
+          - ports:
+              - port: "9100"
+                protocol: TCP
+              - port: "8080"
+                protocol: TCP
+              - port: "9153"
+                protocol: TCP
+              - port: "10250"
+                protocol: TCP
+              - port: "3100"
+                protocol: TCP
+              - port: "7946"
+                protocol: TCP
+      # Grafana 3000 + Prometheus 9090 via per-app Tailscale proxies (ADR-018)
+      # — Pod ports only.
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+              k8s:tailscale.com/managed: "true"
+        toPorts:
+          - ports:
+              - port: "3000"
+                protocol: TCP
+              - port: "9090"
+                protocol: TCP
+    # Cilium health/probe — narrowed to scrape + probe ports (fixes 8084
+    # connection refused on probes) — no longer allow-all.
+    probes: ["8080", "9090", "9100", "9153", "3100", "7946", "8084", "3000"]
+    # monitoring IS the scraper; cluster-wide scraping rides on the
+    # fromEntities-cluster rule in extra above.
+    scrape:
+      enabled: false
 
 alloy:
   alloy:

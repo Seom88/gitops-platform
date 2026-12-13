@@ -9,6 +9,52 @@
 # be dead values — Helm only forwards the subchart-name subtree.
 ciliumNetworkPolicy:
   enabled: true
+  namespace: trivy-system
+  dns: true
+  egress:
+    apiserver: true
+    # ClientServer mode: scan jobs -> trivy-server:4954 (builtInTrivyServer)
+    intraNamespace: ["4954"]
+    extra:
+      # Trivy DB + scanned images via public registries (ghcr.io, docker.io,
+      # mirror.gcr.io). L4-only world 443 (toFQDNs proxy path breaks outbound
+      # TLS on this cluster); DNS stays allowed via allow-dns.
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+      # Intra-cluster + node-scoped HTTPS (node-collector footprint,
+      # in-cluster services). Port-scoped — refine via Hubble if needed.
+      - toEntities:
+          - cluster
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # ClientServer mode: scan jobs -> trivy-server:4954
+    intraNamespace: ["4954"]
+    extra:
+      # Kubelet probes (9090) + host scrape (8080). Extra, NOT `probes`:
+      # webhook is disabled upstream, so no kube-apiserver ingress is opened.
+      - fromEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+              - port: "9090"
+                protocol: TCP
+    # Prometheus scrapes operator metrics (pod port 8080)
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["8080"]
 
 trivy-operator:
   # Skip DaemonSet-heavy namespaces (e.g. 6-container Cilium agents) to avoid scan lock-contention.

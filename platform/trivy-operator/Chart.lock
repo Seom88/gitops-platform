@@ -2,5 +2,8 @@ dependencies:
 - name: trivy-operator
   repository: https://aquasecurity.github.io/helm-charts
   version: 0.39.0
-digest: sha256:f0ea9a709345d82497530b88c8357ff24b6b126fd16d5a48139523ff1f431039
-generated: "2026-12-12T23:54:46.163906136Z"
+- name: cilium-policy-lib
+  repository: file://../cilium-policy-lib
+  version: 0.1.0
+digest: sha256:4707071145c1d2195dbba8d61ba209dbf031a672d719dc3ea67fb8bde33f7955
+generated: "2026-12-13T01:35:23.627580896Z"

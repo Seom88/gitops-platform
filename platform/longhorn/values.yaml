@@ -1,5 +1,49 @@
 ciliumNetworkPolicy:
   enabled: true
+  namespace: longhorn-system
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    # ADR-014: Longhorn's data plane dynamically allocates ephemeral replica/
+    # engine ports (10000-30000) and instance-manager ports (8500-8504);
+    # intra-namespace stays UNRESTRICTED (per-port filtering deadlocks
+    # attachment). Manager 9500 / frontend 8000 / webhooks ride on this too.
+    intraNamespace: true
+    extra:
+      # Tailscale ns: MagicDNS resolution + tailscaled (53, 443)
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # Intra-longhorn unrestricted (ADR-014 data plane)
+    intraNamespace: true
+    extra:
+      # Tailscale Ingress proxy -> longhorn-frontend 8000 (ADR-018; the
+      # tailscale gateway -> frontend 80 path is ingress-direction)
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+              k8s:tailscale.com/managed: "true"
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+    # Entity probes: frontend 8000 + manager 9500 health/api
+    probes: ["8000", "9500"]
+    # Prometheus scrapes manager 9500
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["9500"]
 
 # No backup target and no S3 egress. Velero owns 100% of off-site volume data
 # (platform/velero, schedule `daily-full` with defaultVolumesToFsBackup: true).

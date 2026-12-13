@@ -53,6 +53,11 @@ jobs:
       - name: Lint platform + shared library charts
         run: ./scripts/lint-charts.sh platform/*/ charts/*/
 
+      # ref:HEAD archives the committed tree, so lock mutations from the
+      # lint step above (in-place `dependency update`) cannot mask drift.
+      - name: Clean-checkout render matrix (no vendored deps)
+        run: ./scripts/check-render-matrix.sh ref:HEAD
+
       - name: ShellCheck scripts
         env:
           SCRIPTS_STRICT: "1"
@@ -64,7 +69,7 @@ jobs:
           fi
           ./scripts/shellcheck-check.sh
 
-      - name: YAML sanity + yamllint (yamllint is non-blocking inside the script)
+      - name: YAML sanity + yamllint (errors block; warnings pass)
         run: ./scripts/check-yaml.sh
 
       - name: Inline image convention (no split repository/tag in values)
@@ -72,6 +77,9 @@ jobs:
 
       - name: Kepler Cilium policy completeness (ADR-014)
         run: ./scripts/check-kepler-policy.sh
+
+      - name: Policy pairs — app scrape ingress vs monitoring cluster egress (ADR-014)
+        run: ./scripts/check-policy-pairs.sh
 
       - name: JSON sanity (python -m json.tool)
         run: ./scripts/check-json.sh

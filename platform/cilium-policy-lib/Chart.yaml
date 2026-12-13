@@ -1,0 +1,10 @@
+apiVersion: v2
+name: cilium-policy-lib
+description: "Shared library chart: standard CiliumNetworkPolicy trio (dns/egress/ingress) per namespace, ADR-014"
+type: library
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://github.com/Seom88/gitops-platform
+maintainers:
+  - name: Seom88
+    url: https://github.com/Seom88

@@ -25,3 +25,6 @@ dependencies:
   - name: s3-bucket-lib
     version: 0.1.0
     repository: file://../s3-bucket-lib
+  - name: cilium-policy-lib
+    version: 0.1.0
+    repository: file://../cilium-policy-lib

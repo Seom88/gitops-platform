@@ -29,7 +29,7 @@ dev-kubeconfig:
     {{workspace}}/.devcontainer/scripts/dev-kubeconfig.sh
 
 # Recreate the container after changing devcontainer.json or the Dockerfile.
-# Named volumes survive, so dependencies and OpenCode state are kept.
+# Named volumes survive, so dependencies and agent state are kept.
 dev-recreate:
     devcontainer up --workspace-folder {{workspace}} --docker-path {{docker_path}} --remove-existing-container
 
@@ -320,16 +320,18 @@ status-cluster:
 
 # ── Validate (local — mirrors CI validate job) ──────
 
-# Run all local validations (gitops + platform + scripts + images + yaml + json + kepler-policy)
+# Run all local validations (gitops + platform + render + scripts + images + yaml + json + kepler-policy + policy-pairs)
 validate:
-    @echo "==> validate: running all checks (gitops + platform + scripts + images + yaml + json + kepler-policy)"
+    @echo "==> validate: running all checks (gitops + platform + render + scripts + images + yaml + json + kepler-policy + policy-pairs)"
     @just validate-gitops
     @just validate-platform
+    @just validate-render
     @just validate-scripts
     @just validate-images
     @just validate-yaml
     @just validate-json
     @just validate-kepler
+    @just validate-policy-pairs
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -339,6 +341,10 @@ validate-gitops:
 # Lint all platform + shared library charts (vault, monitoring, ts-operator, longhorn)
 validate-platform:
     ./scripts/lint-charts.sh platform/*/ charts/*/
+
+# Render every app + platform chart from a pristine tree (no gitignored charts/) — mirrors CI
+validate-render:
+    ./scripts/check-render-matrix.sh
 
 # ShellCheck bootstrap + scripts/ (soft-fail if not installed)
 validate-scripts:
@@ -359,6 +365,10 @@ validate-json:
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:
     ./scripts/check-kepler-policy.sh
+
+# Policy pairs (app scrape ingress ⊆ monitoring cluster egress, ADR-014) — mirrors CI validate job
+validate-policy-pairs:
+    ./scripts/check-policy-pairs.sh
 
 # ── Security (local — mirrors CI security.yaml; heavy, NOT in validate chain) ─
 

@@ -2,5 +2,8 @@ dependencies:
 - name: nextcloud
   repository: https://nextcloud.github.io/helm/
   version: 9.4.6
-digest: sha256:1a81c1b4784174d1f71f6f8a35a1f87b7181db3e4dd225fdfff399e5b52dc286
-generated: "2026-11-29T15:44:59.48139055Z"
+- name: cilium-policy-lib
+  repository: file://../../platform/cilium-policy-lib
+  version: 0.1.0
+digest: sha256:be945e06b578d70d114d270f35de761d7f0326db218da07b813c06d745e58119
+generated: "2026-12-13T01:06:27.994283576Z"
