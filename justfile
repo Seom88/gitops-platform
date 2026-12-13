@@ -362,6 +362,9 @@ validate-yaml:
 validate-json:
     ./scripts/check-json.sh
 
+validate-contracts:
+    ./scripts/check-app-contracts.sh
+
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:
     ./scripts/check-kepler-policy.sh

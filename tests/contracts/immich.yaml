@@ -1,0 +1,13 @@
+# Immich per-app contract — see tests/contracts/README.md for the schema.
+# Render/schema class: the chart must render cleanly (including values
+# schema validation) from a pristine checkout with freshly built
+# dependencies — that is the failure that left ArgoCD in ComparisonError.
+# No database_upgrade guard: unlike Nextcloud there is no operator-run
+# upgrade command to declare.
+app: immich
+chart: apps/immich
+values:
+  - apps/immich/values.yaml
+render:
+  namespace: immich
+  schema_validation: true

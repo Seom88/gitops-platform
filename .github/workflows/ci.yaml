@@ -83,3 +83,6 @@ jobs:
 
       - name: JSON sanity (python -m json.tool)
         run: ./scripts/check-json.sh
+
+      - name: Per-app contracts (clean render + upgrade guard)
+        run: ./scripts/check-app-contracts.sh
