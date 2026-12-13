@@ -243,12 +243,28 @@ nextcloud:
     # command the entrypoint enters its upgrade block regardless, and
     # enabling it would only add the init path to the cron sidecar sharing
     # this PVC.
+    # Fresh install (empty PVC): occ upgrade is undefined until the
+    # instance is installed and exits 1, which would loop the pod before
+    # the entrypoint's web/auto installer can run (verified on the
+    # pinned 35.0.4 image: occ status -> installed:false exit 0,
+    # occ upgrade -> exit 1). The hooks therefore skip only on a
+    # positive installed:false; anything else (installed, or status
+    # itself failing e.g. DB down) falls through so failures stay
+    # fail-closed instead of silently serving an unmigrated DB.
     hooks:
       pre-upgrade: |
         #!/bin/sh
+        if php /var/www/html/occ status --output=json 2>/dev/null | grep -q '"installed":false'; then
+          echo "Nextcloud not installed yet; skipping occ upgrade"
+          exit 0
+        fi
         php /var/www/html/occ upgrade
       before-starting: |
         #!/bin/sh
+        if php /var/www/html/occ status --output=json 2>/dev/null | grep -q '"installed":false'; then
+          echo "Nextcloud not installed yet; skipping occ upgrade"
+          exit 0
+        fi
         php /var/www/html/occ upgrade
     # Pin the chart default explicitly: with Recreate the old pod is gone
     # before the new one syncs files and migrates the DB on this RWO PVC,
