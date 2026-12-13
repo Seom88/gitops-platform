@@ -4,12 +4,12 @@ dependencies:
   version: 7.7.0
 - name: kube-prometheus-stack
   repository: https://prometheus-community.github.io/helm-charts
-  version: 94.6.0
+  version: 96.2.1
 - name: alloy
   repository: https://grafana.github.io/helm-charts
   version: 1.16.0
 - name: s3-bucket-lib
   repository: file://../s3-bucket-lib
   version: 0.1.0
-digest: sha256:42f6ee3222bb9f182044bbc6938323c90e292c410d2fe984310a0530e9e2e335
-generated: "2026-12-12T23:54:41.622753651Z"
+digest: sha256:bb6aebae9f6b7969d4e5843b492243a952af713d356be64c2e6a81a6af2170a5
+generated: "2026-12-12T23:55:06.224638898Z"
