@@ -219,6 +219,43 @@ nextcloud:
       limits:
         cpu: 1500m
         memory: 2Gi
+    # Automatic DB upgrade on image bump (odd task T5, S2/S3). The chart has
+    # no initContainer passthrough for this, but mounts
+    # nextcloud.hooks.<stage> scripts at
+    # /docker-entrypoint-hooks.d/<stage>/helm.sh (ConfigMap volume,
+    # defaultMode 0755). The image entrypoint already runs
+    # `php /var/www/html/occ upgrade` between its pre-upgrade and
+    # post-upgrade hooks — but only when version.php on the PVC predates
+    # the image, and the files are rsynced BEFORE that upgrade runs. A
+    # rollout interrupted after the sync (pod killed, failed upgrade)
+    # therefore leaves version.php current with an unupgraded DB: every
+    # later start skips the upgrade branch and serves maintenance mode
+    # with needsDbUpgrade — the 35.0.3 -> 35.0.4 incident. So:
+    #   pre-upgrade:     occ upgrade just before the entrypoint's own run.
+    #   before-starting: runs on EVERY start, after init and before Apache
+    #                    execs — this is the stage that covers the
+    #                    interrupted rollout above; the entrypoint never
+    #                    reaches it for the cron sidecar (/cron.sh is not
+    #                    apache).
+    # `occ upgrade` is idempotent ("already in the latest version"), so the
+    # repeated runs are no-ops when the DB is current. nextcloud.update
+    # (NEXTCLOUD_UPDATE) stays at the chart default 0: for the apache
+    # command the entrypoint enters its upgrade block regardless, and
+    # enabling it would only add the init path to the cron sidecar sharing
+    # this PVC.
+    hooks:
+      pre-upgrade: |
+        #!/bin/sh
+        php /var/www/html/occ upgrade
+      before-starting: |
+        #!/bin/sh
+        php /var/www/html/occ upgrade
+    # Pin the chart default explicitly: with Recreate the old pod is gone
+    # before the new one syncs files and migrates the DB on this RWO PVC,
+    # so an upstream default change cannot silently regress upgrade
+    # ordering.
+    strategy:
+      type: Recreate
 
   # Background jobs: sidecar /cron.sh (chart default type). A CronJob object
   # would need non-root plus shared RWO access to the data PVC; on a single

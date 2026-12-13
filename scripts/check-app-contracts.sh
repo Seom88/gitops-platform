@@ -58,7 +58,7 @@ records="$tmpdir/records.usv"
 # consecutive IFS-whitespace delimiters, which would shift empty fields).
 # Field order is the contract between this heredoc and the loops below:
 #   app chart render_namespace schema_validation values_csv
-#   db_required db_namespace db_deployment db_command
+#   db_required db_namespace db_deployment db_command db_mechanism
 #   probe_present probe_namespace probe_deployment probe_command fail_fields_csv
 if ! python3 - "$contracts_dir" > "$records" <<'PY'
 import glob, os, sys
@@ -70,7 +70,7 @@ except ImportError:
 
 TOP = {"app", "chart", "values", "render", "database_upgrade", "runtime_probe"}
 RENDER = {"namespace", "schema_validation"}
-DB = {"required_on_image_bump", "namespace", "deployment", "command"}
+DB = {"required_on_image_bump", "mechanism", "namespace", "deployment", "command"}
 PROBE = {"namespace", "deployment", "command", "fail_when_true"}
 
 def bad(f, msg):
@@ -127,6 +127,10 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
     if not isinstance(db_req, bool):
         errors += bad(path, f"database_upgrade.required_on_image_bump must be true/false, got {db_req!r}")
         db_req = False
+    db_mech = db.get("mechanism", "")
+    if db_mech != "" and not token_ok(db_mech):
+        errors += bad(path, f"database_upgrade.mechanism must be a non-empty token, got {db_mech!r}")
+        db_mech = ""
     db_ns, db_dep, db_cmd = db.get("namespace", ""), db.get("deployment", ""), db.get("command", "")
     for name, val in (("namespace", db_ns), ("deployment", db_dep), ("command", db_cmd)):
         if val != "" and (not isinstance(val, str) or "\x1f" in val):
@@ -161,7 +165,7 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
     def b(v):
         return "true" if v else "false"
     print("\x1f".join([app, chart, rns, b(schema), ",".join(values),
-                     b(db_req), db_ns, db_dep, db_cmd,
+                     b(db_req), db_ns, db_dep, db_cmd, db_mech,
                      p_present, p_ns, p_dep, p_cmd, ",".join(p_fields)]))
 sys.exit(1 if errors else 0)
 PY
@@ -170,15 +174,23 @@ then
 fi
 
 # True when the chart (templates/ + values*.yaml, excluding vendored
-# subcharts) declares a Helm pre/post-upgrade hook whose file also runs
-# an upgrade/migrate command outside comments and the hook annotation.
+# subcharts) declares an automatic upgrade mechanism whose file also runs
+# an upgrade/migrate command outside comments: either a Helm
+# pre/post-upgrade hook annotation, or an entrypoint hook stage key
+# (pre-upgrade/post-upgrade/before-starting) in values — the upstream
+# nextcloud chart mounts nextcloud.hooks.<stage> scripts at
+# /docker-entrypoint-hooks.d/<stage>/helm.sh.
 has_upgrade_mechanism() {
   local chart_dir="$1" f
   [ -d "$chart_dir" ] || return 1
   while IFS= read -r -d '' f; do
-    grep -qE 'helm\.sh/hook:.*(pre|post)-upgrade' "$f" || continue
-    if grep -vE '^[[:space:]]*(#|[^#]*helm\.sh/hook:)' "$f" | grep -qiE '\b(upgrade|migrate)\b'; then
-      return 0
+    if grep -qE 'helm\.sh/hook:.*(pre|post)-upgrade' "$f" \
+       || grep -qE '^[[:space:]]*(pre-upgrade|post-upgrade|before-starting):' "$f"; then
+      # No `grep -q` here: exiting at the first match SIGPIPEs the upstream
+      # grep, and `set -o pipefail` would read that as "no match" (flaky).
+      if grep -vE '^[[:space:]]*(#|[^#]*helm\.sh/hook:|[^#]*(pre-upgrade|post-upgrade|before-starting)[[:space:]]*:)' "$f" | grep -iE '\b(upgrade|migrate)\b' >/dev/null; then
+        return 0
+      fi
     fi
   done < <(find "$chart_dir/templates" -type f -print0 2>/dev/null; find "$chart_dir" -maxdepth 1 -name 'values*.yaml' -type f -print0)
   return 1
@@ -195,7 +207,7 @@ split_csv() {
 # --- Phase 1: structural validation (both modes) --------------------------
 failed=0
 checked=0
-while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd p_present p_ns p_dep p_cmd p_fields; do
+while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
   checked=$((checked + 1))
   if [ ! -f "$repo_root/$chart/Chart.yaml" ]; then
     err "$app: chart path '$chart' has no Chart.yaml (fix 'chart:' in tests/contracts/$app.yaml)"
@@ -211,7 +223,19 @@ while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_n
     fi
   done
   if [ "$db_req" = "true" ]; then
-    if [ -n "$db_cmd" ] && [ -n "$db_ns" ] && [ -n "$db_dep" ]; then
+    if [ -n "$db_mech" ]; then
+      # A declared automatic mechanism must be verifiable in the chart
+      # itself; a manually-declared command alone does not satisfy it.
+      if [ "$db_mech" = "entrypoint-hook" ] && has_upgrade_mechanism "$repo_root/$chart"; then
+        echo "✅ $app: upgrade guard declared (entrypoint-hook upgrade mechanism in chart)"
+      elif [ "$db_mech" = "entrypoint-hook" ]; then
+        err "$app: database_upgrade.mechanism is 'entrypoint-hook' but no entrypoint/Helm upgrade hook running an upgrade command was found in $chart (templates/ or values*.yaml) — declare the hook in the chart values (see tests/contracts/README.md)"
+        failed=1
+      else
+        err "$app: database_upgrade.mechanism '$db_mech' is not supported (allowed: entrypoint-hook; see tests/contracts/README.md)"
+        failed=1
+      fi
+    elif [ -n "$db_cmd" ] && [ -n "$db_ns" ] && [ -n "$db_dep" ]; then
       echo "✅ $app: upgrade guard declared (runtime command '$db_cmd' in $db_ns/$db_dep)"
     elif has_upgrade_mechanism "$repo_root/$chart"; then
       echo "✅ $app: upgrade guard declared (chart upgrade hook)"
@@ -233,7 +257,7 @@ test "$failed" = "0" || exit 1
 if [ "$mode" = "runtime" ]; then
   command -v kubectl >/dev/null 2>&1 || { err "check-app-contracts --runtime: kubectl not found (required for live probes)"; exit 1; }
   probes=0
-  while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd p_present p_ns p_dep p_cmd p_fields; do
+  while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
     [ "$p_present" = "true" ] || continue
     probes=$((probes + 1))
     read -ra pargs <<< "$p_cmd"
@@ -287,7 +311,7 @@ cd "$tmpdir"
 source "./scripts/helm-repos.sh"
 helm_repos_ensure
 
-while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd p_present p_ns p_dep p_cmd p_fields; do
+while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
   chart_dir="$tmpdir/$chart"
   if grep -q '^dependencies:' "$chart_dir/Chart.yaml" && [ ! -f "$chart_dir/Chart.lock" ]; then
     err "$app: $chart declares dependencies but has no Chart.lock (run helm dependency update and commit it)"

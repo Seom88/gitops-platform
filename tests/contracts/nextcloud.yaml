@@ -1,8 +1,12 @@
 # Nextcloud per-app contract — see tests/contracts/README.md for the schema.
 # Stateful class: an image bump can require a database upgrade ("php occ
-# upgrade") that no Helm hook runs, leaving the app in maintenance mode.
-# The structural guard in CI requires the runtime command below to be
-# declared; `check-app-contracts.sh --runtime` polls the live probe.
+# upgrade"). Since T5 that upgrade runs automatically in-pod via the chart
+# entrypoint hooks declared in apps/nextcloud/values.yaml
+# (nextcloud.hooks.pre-upgrade + before-starting — see the comment there for
+# why both stages). The structural guard verifies that hook mechanism is
+# actually present in the chart values; command/namespace/deployment below
+# remain as the manual fallback the runtime probe prints when it finds an
+# upgrade pending.
 app: nextcloud
 chart: apps/nextcloud
 values:
@@ -12,6 +16,7 @@ render:
   schema_validation: true
 database_upgrade:
   required_on_image_bump: true
+  mechanism: entrypoint-hook
   namespace: nextcloud
   deployment: nextcloud
   command: "php occ upgrade"
