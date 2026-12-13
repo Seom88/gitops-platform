@@ -34,8 +34,10 @@
     "PATH": "/home/vscode/.local/bin:/home/vscode/.local/share/pnpm/bin:/home/vscode/.local/share/pnpm:${containerEnv:PATH}"
   },
   "runArgs": [
-    "--add-host=host.docker.internal:host-gateway", 
-    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env"
+    "--add-host=host.docker.internal:host-gateway",
+    "--add-host=host.containers.internal:host-gateway",
+    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env",
+    "--env-file=${localWorkspaceFolder}/.env"
   ],
   "features": {},
   "initializeCommand": "bash .devcontainer/scripts/dev-kubeconfig.sh && bash .devcontainer/scripts/container-env.sh",

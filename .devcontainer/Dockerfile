@@ -1,8 +1,8 @@
 # engram is a Go binary. Build it in a throwaway stage so the runtime image
 # keeps no Go toolchain (see S8 in odd/tasks/devcontainer-hardening.md).
-# v3.6.0 declares `go 1.26.10`, so the builder must be >= 1.26.
+# v3.7.2 declares `go 1.26.11`, so the builder must be >= 1.26.
 FROM golang:1.27-bookworm AS engram
-ARG ENGRAM_VERSION=v3.6.0
+ARG ENGRAM_VERSION=v3.7.2
 ENV GOBIN=/out
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -26,7 +26,7 @@ ARG PNPM_VERSION=12.15.0
 ARG VELERO_VERSION=v1.18.4
 ARG K9S_VERSION=v0.51.0
 ARG K9S_SHA256=c3752ad51a5a4015a113819c4eeb6e55a4d0e4b8e652494797532f6fc8161dd7
-ARG OMP_VERSION=v19.4.4
+ARG OMP_VERSION=v19.5.1
 
 ARG DEBIAN_FRONTEND=noninteractive
 

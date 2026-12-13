@@ -100,7 +100,7 @@ The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfi
 - python3 with uv and a virtualenv at `/opt/venv`
 - shellcheck, jq/yq, ripgrep
 - fish and starship (gruvbox-rainbow preset)
-- omp (oh-my-pi) `v19.4.4` — coding agent, at `/home/vscode/.local/bin/omp`
+- omp (oh-my-pi) `v19.5.1` — coding agent, at `/home/vscode/.local/bin/omp`
 - engram prebuilt at `/home/vscode/.local/bin/engram`
 
 Deliberately absent: the Tailscale client, any container-engine socket, a host Go toolchain, trivy, and `just` (a host-side convenience only).
