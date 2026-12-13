@@ -139,7 +139,7 @@ done
 # (toFQDNs) learns no mapping — the egress SYN is then dropped and the Job
 # fails with EOF. DNS via CoreDNS/MagicDNS stays the ONLY resolution path;
 # the FQDN-independent fallback is the toCIDR rule on the RustFS tailnet IP
-# (see the velero-allow-egress-cilium / velero-allow-s3-egress policies).
+# (see the velero-allow-egress / velero-allow-s3-egress policies).
 # The RESOLVED_IPS validation above already performs real DNS lookups, which
 # is exactly what feeds Cilium FQDN learning.
 

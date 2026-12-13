@@ -44,22 +44,52 @@ Gateway API CRDs must be present before Cilium starts, otherwise the Gateway res
 | | `networking.k8s.io/v1` | `cilium.io/v2` (`CiliumNetworkPolicy`) |
 |---|---|---|
 | Identity | Pod IP / CIDR | Cryptographic endpoint identity (stable across rescheduling) |
-| L7 / DNS | No | `toFQDNs` + `rules.dns` (FQDN-aware egress, `matchPattern: "*"`) |
+| L7 / DNS | No | `toFQDNs` + `rules.dns` (FQDN-aware egress; e.g. monitoring's grafana.com plugin rule) |
 | Entities | Limited | `toEntities: {host, remote-node, kube-apiserver, health}` |
 | Observability | None | Hubble flow logs (verdict, policy, DNS) |
 | Enforcement here | Not enforced with Cilium (retained for non-Cilium clusters) | **Enforced** — gated by `ciliumNetworkPolicy.enabled` |
 
-### 3-rule template per namespace
+### 3-rule template per namespace (cilium-policy-lib)
 
-Each chart renders `platform/<app>/templates/cilium-networkpolicies.yaml` gated by `.Values.ciliumNetworkPolicy.enabled` (default `true`). Default posture is **deny** — `endpointSelector: {}` selects all pods in the namespace; no `from`/`to` means deny.
+The trio is no longer hand-written per chart: `platform/cilium-policy-lib` (library chart, ADR-014) renders `<chart>-allow-dns`, `<chart>-allow-egress`, `<chart>-allow-ingress` for each consumer namespace, gated by `.Values.ciliumNetworkPolicy.enabled` (default `true`). Consumers add the lib as a `file://` dependency (`../cilium-policy-lib` from `platform/*`, `../../platform/cilium-policy-lib` from `apps/*`; `helm dep update` pins the vendored version in `Chart.lock`) and reduce their `templates/cilium-networkpolicies.yaml` to `{{ include "cilium-policy-lib.policies" . }}` plus any hand-written policy that does not fit the trio (backup→RustFS, `ts-operator-proxy-egress`, legacy `networkpolicy.yaml` — untouched). Default posture is **deny** — `endpointSelector: {}` selects all pods in the namespace; no `from`/`to` means deny.
 
 | Policy | Direction | Key rules |
 |--------|-----------|-----------|
-| `<app>-allow-dns` | Egress | `toEndpoints: {k8s-app: kube-dns, k8s:io.kubernetes.pod.namespace: kube-system}` on UDP/TCP 53 + `toFQDNs: [{matchPattern: "*"}]` + `rules.dns` |
-| `<app>-allow-egress` | Egress | `kube-apiserver` (443/6443), `hubble-relay` (4244), intra-namespace (`k8s:io.kubernetes.pod.namespace: <ns>`), plus per-app specifics (Vault Raft, Longhorn) |
-| `<app>-allow-ingress` | Ingress | Intra-namespace, `toEntities: {host, remote-node, kube-apiserver}` + `health` probes |
+| `<chart>-allow-dns` | Egress | `toEndpoints: {k8s-app: kube-dns, k8s:io.kubernetes.pod.namespace: kube-system}` on UDP/TCP 53 + `rules.dns: [{matchPattern: "*"}]` (omitted with `dns: false`) |
+| `<chart>-allow-egress` | Egress | `kube-apiserver` (443/6443), `intraNamespace` (`k8s:io.kubernetes.pod.namespace: <ns>`), `toEntities: [cluster]` on `clusterPorts` (the Prometheus scrape allowlist), `hubble-relay` (4244), plus raw `extra` rules (per-app specifics: Vault Raft, Longhorn, valkey 6379, world 443) |
+| `<chart>-allow-ingress` | Ingress | `intraNamespace`, `probes` (`host` + `remote-node` + `kube-apiserver` entities), raw `extra` rules (Tailscale proxies, cnpg-system), `scrape` from `fromNamespace` on `ports` |
 
-Policy specifics (ADR-014): Vault ingress is allowed from the `vault` namespace (`fromEndpoints` same-ns), policies match both `app.kubernetes.io/name` and `app` labels, storage namespaces are unrestricted intra-namespace (see below), and Hubble `4244/4245` is whitelisted.
+Everything is driven from one `ciliumNetworkPolicy` values block (full reference: `platform/cilium-policy-lib/README.md`); `intraNamespace`/`probes` accept `true` (unrestricted, no `toPorts`) or a port list.
+
+```yaml
+# apps/<app>/values.yaml — the block that replaces the hand-written template
+ciliumNetworkPolicy:
+  enabled: true
+  namespace: <app>
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    intraNamespace: ["5432", "8000"]
+    extra: []              # raw rules: valkey 6379, world 443, …
+  ingress:
+    intraNamespace: ["5432", "8000"]
+    probes: ["80"]
+    extra: []              # tailscale proxy, cnpg-system reconciliation
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["8000", "9187"]
+```
+
+Policy specifics (ADR-014): Vault ingress is allowed from the `vault` namespace (`fromEndpoints` same-ns), storage namespaces are unrestricted intra-namespace (see below), and Hubble `4244/4245` is whitelisted.
+
+#### Adding a new app
+
+1. **Lib dependency + template**: add `cilium-policy-lib` as a `file://` dependency, `helm dep update` (Chart.lock preserves the vendored version), and `{{ include "cilium-policy-lib.policies" . }}` in the chart's policy template.
+2. **Values block**: declare the trio under `ciliumNetworkPolicy` (example above); for a scraped app, declare `ingress.scrape {enabled, fromNamespace: monitoring, ports}`.
+3. **Mirror side in monitoring**: add the same scrape ports to `platform/monitoring/values.yaml → ciliumNetworkPolicy.egress.clusterPorts` (rendered as `toEntities: [cluster]`). The pair must hold on **both** sides — CI enforces it: `scripts/check-policy-pairs.sh` (`just validate-policy-pairs`, ci.yaml validate job) renders all consumers + monitoring and fails if any app scrape port is missing from the cluster egress allowlist.
+4. **Notes**: apps using the shared cache declare a cross-namespace egress to the `valkey` namespace on 6379 in `egress.extra` (ADR-021 — only the app egresses; valkey initiates nothing back). Tailscale-exposed apps need an ingress `extra` rule from the `tailscale` namespace (`k8s:tailscale.com/managed: "true"`, ADR-018); the proxy→backend egress side lives in `platform/ts-operator` as `ts-operator-proxy-egress`.
 
 ### Toggling policies
 

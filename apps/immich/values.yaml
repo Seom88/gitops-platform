@@ -1,5 +1,68 @@
+# Cilium policies rendered by platform/cilium-policy-lib (ADR-014). Deny-by-default.
+# Covers: server 2283 http, 8081 metrics-api, 8082 metrics-ms; machine-learning
+# 3003; shared valkey 6379 (egress only, namespace valkey — ADR-021); CNPG
+# postgres 5432 + metrics 8000/9187. Pod ports only (post-DNAT).
 ciliumNetworkPolicy:
   enabled: true
+  namespace: immich
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    # Intra-immich: server <-> ml <-> CNPG intra-namespace; valkey is
+    # cross-namespace (extra below): server 2283/8081/8082, ml 3003,
+    # pg 5432/8000.
+    intraNamespace: ["2283", "3003", "5432", "8000", "8081", "8082"]
+    extra:
+      # Shared Valkey cache (platform/valkey, namespace valkey — ADR-021): only
+      # immich egresses to it, on 6379. Valkey initiates nothing back.
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: valkey
+        toPorts:
+          - ports:
+              - port: "6379"
+                protocol: TCP
+      # Machine-learning model pulls (HuggingFace) + GHCR image metadata —
+      # world 443 only
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # Intra-immich (server <-> ml <-> CNPG); valkey is cross-namespace (ADR-021)
+    intraNamespace: ["2283", "3003", "5432", "8000", "8081", "8082"]
+    extra:
+      # CNPG operator reconciliation (lives in cnpg-system) -> postgres 5432 + metrics 8000
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: cnpg-system
+        toPorts:
+          - ports:
+              - port: "5432"
+                protocol: TCP
+              - port: "8000"
+                protocol: TCP
+      # Per-app Tailscale Ingress proxy (ADR-018): proxy pods run in tailscale ns
+      # with label tailscale.com/managed=true — server UI/API only, not metrics
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+              k8s:tailscale.com/managed: "true"
+        toPorts:
+          - ports:
+              - port: "2283"
+                protocol: TCP
+    # Kubelet probes + apiserver: server /api/server/ping on 2283, ml /ping on 3003
+    probes: ["2283", "3003"]
+    # Prometheus scraping from monitoring -> CNPG metrics 8000/9187 +
+    # metrics-api 8081 + metrics-ms 8082
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["8000", "9187", "8081", "8082"]
 
 developmentApp:
   enabled: false

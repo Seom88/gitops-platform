@@ -10,3 +10,6 @@ dependencies:
   - name: nextcloud
     version: 9.4.6
     repository: https://nextcloud.github.io/helm/
+  - name: cilium-policy-lib
+    version: 0.1.0
+    repository: file://../../platform/cilium-policy-lib

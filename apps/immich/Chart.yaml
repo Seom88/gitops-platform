@@ -10,4 +10,7 @@ dependencies:
   - name: immich
     version: 0.13.4
     repository: oci://ghcr.io/immich-app/immich-charts
+  - name: cilium-policy-lib
+    version: 0.1.0
+    repository: file://../../platform/cilium-policy-lib
 

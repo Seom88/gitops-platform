@@ -24,6 +24,8 @@ ARG STARSHIP_VERSION=v1.27.0
 ARG NODE_VERSION=24.22.0
 ARG PNPM_VERSION=12.15.0
 ARG VELERO_VERSION=v1.18.4
+ARG JUST_VERSION=1.59.0
+ARG JUST_SHA256=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
 ARG K9S_VERSION=v0.51.0
 ARG K9S_SHA256=c3752ad51a5a4015a113819c4eeb6e55a4d0e4b8e652494797532f6fc8161dd7
 ARG OMP_VERSION=v19.5.1
@@ -31,11 +33,11 @@ ARG OMP_VERSION=v19.5.1
 ARG DEBIAN_FRONTEND=noninteractive
 
 # Image contents: AI-agent support (the omp coding agent, engram memory
-# binary, codegraph) plus the operator toolchain (kubectl, helm, velero, k9s),
-# node/pnpm, python3 + uv + a venv, and shellcheck for the native pre-commit
-# hook. Deliberately absent: no tailscale client, no container-engine socket,
-# no Go toolchain (engram is built in a throwaway stage), and none of the
-# host's toolchains are inherited.
+# binary, codegraph) plus the operator toolchain (kubectl, helm, velero, k9s,
+# just), node/pnpm, python3 + uv + a venv, and shellcheck for the native
+# pre-commit hook. Deliberately absent: no tailscale client, no
+# container-engine socket, no Go toolchain (engram is built in a throwaway
+# stage), and none of the host's toolchains are inherited.
 # Cache mounts need a BuildKit-capable builder (Buildah 1.33+ / podman).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -144,6 +146,15 @@ RUN set -eu \
     && tar -xzf /tmp/velero.tar.gz -C /tmp \
     && install -m 0755 /tmp/velero-${VELERO_VERSION}-linux-amd64/velero /usr/local/bin/velero \
     && rm -rf /tmp/velero*
+
+# just (pinned tarball, checksum-verified; the repo's justfile recipes run inside the container)
+RUN set -eu \
+    && curl -fsSLo /tmp/just.tar.gz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+    && echo "${JUST_SHA256}  /tmp/just.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/just.tar.gz -C /tmp just \
+    && install -m 0755 /tmp/just /usr/local/bin/just \
+    && rm -rf /tmp/just* \
+    && just --version
 
 # python
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/

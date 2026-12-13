@@ -14,3 +14,6 @@ dependencies:
   - name: rancher
     version: 2.16.0
     repository: https://releases.rancher.com/server-charts/stable
+  - name: cilium-policy-lib
+    version: 0.1.0
+    repository: file://../cilium-policy-lib

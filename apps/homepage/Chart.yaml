@@ -10,3 +10,7 @@ sources:
 maintainers:
   - name: Seom88
     url: https://github.com/Seom88
+dependencies:
+  - name: cilium-policy-lib
+    version: 0.1.0
+    repository: file://../../platform/cilium-policy-lib

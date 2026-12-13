@@ -5,5 +5,8 @@ dependencies:
 - name: s3-bucket-lib
   repository: file://../s3-bucket-lib
   version: 0.1.0
-digest: sha256:244fe61d94852744b70762e6593f2ac4ba51dc986a8f6d0a591e1d2e0887bb10
-generated: "2026-11-17T07:14:49.935984017Z"
+- name: cilium-policy-lib
+  repository: file://../cilium-policy-lib
+  version: 0.1.0
+digest: sha256:b7d67029bbde657cfe3a5cb386cab6578650b0f82ce27b7b26f4f4fecbf40848
+generated: "2026-12-13T01:35:16.624429304Z"

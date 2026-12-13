@@ -3,6 +3,131 @@ developmentApp:
 
 ciliumNetworkPolicy:
   enabled: true
+  namespace: tailscale
+  syncWave: "-1"
+  dns: true
+  egress:
+    apiserver: true
+    hubble: true
+    # Intra-namespace allow-all: operator Deployment + per-Ingress proxy
+    # StatefulSets (tailscale.com/managed=true, e.g. templates/infra/).
+    intraNamespace: true
+    extra:
+      # k3s hardening: ClusterIP (10.43.0.10) via kube-proxy iptables path —
+      # toEndpoints alone does not cover it when kube-proxy is still alive
+      # alongside Cilium strict. L4-only, no L7 dns rule here.
+      - toEntities:
+          - cluster
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+      # Tailscale direct (WireGuard hole-punching) — peers use ephemeral high
+      # UDP ports (e.g. 59652, 1041) + STUN 3478/udp + DERP 443/tcp +
+      # 41641/udp. Cilium >=1.11 endPort covers UDP 1-65535 (incl. 1900/5351)
+      # while keeping TCP narrow (80/443 only). Do NOT add broad TCP range or
+      # bare world without toPorts.
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "80"
+                protocol: TCP
+              - port: "443"
+                protocol: TCP
+              - port: "1"
+                endPort: 65535
+                protocol: UDP
+      # ICMP Echo for Tailscale PMTU — CRD 1.33.11 requires icmps[].fields[].type
+      - toEntities:
+          - world
+        icmps:
+          - fields:
+              - family: IPv4
+                type: 8
+              - family: IPv4
+                type: 0
+              - family: IPv6
+                type: 128
+              - family: IPv6
+                type: 129
+      # ICMP PMTU (frag-needed / packet-too-big) — Cilium drops ICMP not
+      # covered by L4 rules. Type-level only (no `code` field exists).
+      # IPv4 type 3 opens ALL DestinationUnreachable codes (accepted).
+      - toEntities:
+          - world
+        icmps:
+          - fields:
+              - type: DestinationUnreachable
+                family: IPv4
+              - type: PacketTooBig
+                family: IPv6
+      # Tailscale control plane + ts.net backends
+      - toFQDNs:
+          - matchName: controlplane.tailscale.com
+          - matchPattern: "*.controlplane.tailscale.com"
+          - matchPattern: "*.tailscale.com"
+          - matchPattern: "*.ts.net"
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+              - port: "41641"
+                protocol: UDP
+      # Proxies forward to in-cluster services (operator creates Service per
+      # Ingress) — Vault 8200 (API) + 9090 (metrics) only; post-DNAT pod ports.
+      - toEntities:
+          - cluster
+        toPorts:
+          - ports:
+              - port: "8200"
+                protocol: TCP
+              - port: "9090"
+                protocol: TCP
+      # mDNS/SSDP host discovery — host entity (5351, 1900) not covered by
+      # world UDP
+      - toEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "5351"
+                protocol: UDP
+              - port: "1900"
+                protocol: UDP
+  ingress:
+    # Intra-namespace allow-all (proxies <-> operator)
+    intraNamespace: true
+    extra:
+      # CoreDNS (MagicDNS) — cluster entity on DNS ports
+      - fromEntities:
+          - cluster
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+              - port: "1053"
+                protocol: UDP
+              - port: "1053"
+                protocol: TCP
+      # ICMP PMTU from path routers — ingress sibling of the egress
+      # allowance above (same type-3 caveat).
+      - fromEntities:
+          - world
+        icmps:
+          - fields:
+              - type: DestinationUnreachable
+                family: IPv4
+              - type: PacketTooBig
+                family: IPv6
+    # Webhook (9443) + hubble-ui (8080) from apiserver/host/probes
+    probes: ["9443", "8080"]
 
 # tailscale-operator subchart values — wave -1 healthy gate
 # Secret tailscale/operator-oauth is created externally via `just secrets-apply`

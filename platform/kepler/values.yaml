@@ -10,10 +10,41 @@
 # clause; it does not enforce or schedule anything.
 
 # Wrapper-level (not affected by subchart nesting): CiliumNetworkPolicies for
-# the kepler namespace, mirroring the monitoring umbrella's pattern. Grafana
-# dashboards can scrape metrics only via the Prometheus endpoints.
+# the kepler namespace, rendered by platform/cilium-policy-lib (ADR-014).
+# Deny-by-default. Egress stays minimal (DNS, apiserver, kubelet 10250 for
+# podInformer kubelet mode); the metrics path is ingress-only from Prometheus
+# (monitoring) on 28282 plus kubelet probes. Grafana dashboards can scrape
+# metrics only via the Prometheus endpoints.
 ciliumNetworkPolicy:
   enabled: true
+  namespace: kepler
+  # Wave -1: policies must exist before the DaemonSet starts (apiserver egress
+  # is load-bearing — missing it CrashLoops the pod, ADR-014).
+  syncWave: "-1"
+  dns: true
+  egress:
+    # Load-bearing even in kubelet mode: Kepler GETs the Node object at startup
+    # to discover the kubelet InternalIP/port before polling https://<node>:10250/pods.
+    apiserver: true
+    extra:
+      # kubelet /pods (podInformer mode kubelet): node-local, so both the own
+      # host entity and remote-node are allowed. kubelet is HTTPS 10250.
+      - toEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "10250"
+                protocol: TCP
+  ingress:
+    # Kubelet liveness/readiness/startup probes (host + remote-node; the lib
+    # standard adds kube-apiserver) on the metrics port.
+    probes: ["28282"]
+    # Prometheus (monitoring) scrapes the metrics port 28282 (ADR-025).
+    scrape:
+      enabled: true
+      fromNamespace: monitoring
+      ports: ["28282"]
 
 # All overrides below nest under `kepler` — the vendored subchart dependency
 # (wrapper-level keys only map to subcharts when they match the dependency's

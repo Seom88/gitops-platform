@@ -3,8 +3,35 @@
 # Tag stays for Renovate (docker datasource bumps tag+digest together).
 image: "ghcr.io/gethomepage/homepage:v2.8.0@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18"
 
+# Cilium policies rendered by platform/cilium-policy-lib (ADR-014). Deny-by-default.
+# Static dashboard: DNS + apiserver/world-443 egress, tailscale-proxy ingress on 3000.
+# Pod ports only (post-DNAT).
 ciliumNetworkPolicy:
   enabled: true
+  namespace: homepage
+  dns: true
+  egress:
+    apiserver: true
+    extra:
+      # World HTTPS: update checks (api.github.com) + external widgets
+      - toEntities:
+          - world
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  ingress:
+    # Per-app Tailscale Ingress proxy (ADR-018): proxy pods run in tailscale ns
+    # with label tailscale.com/managed=true (not the deleted cluster-gateway)
+    extra:
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: tailscale
+              k8s:tailscale.com/managed: "true"
+        toPorts:
+          - ports:
+              - port: "3000"
+                protocol: TCP
 
 developmentApp:
   enabled: false

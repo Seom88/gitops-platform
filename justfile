@@ -320,9 +320,9 @@ status-cluster:
 
 # ── Validate (local — mirrors CI validate job) ──────
 
-# Run all local validations (gitops + platform + scripts + images + yaml + json + kepler-policy)
+# Run all local validations (gitops + platform + scripts + images + yaml + json + kepler-policy + policy-pairs)
 validate:
-    @echo "==> validate: running all checks (gitops + platform + scripts + images + yaml + json + kepler-policy)"
+    @echo "==> validate: running all checks (gitops + platform + scripts + images + yaml + json + kepler-policy + policy-pairs)"
     @just validate-gitops
     @just validate-platform
     @just validate-scripts
@@ -330,6 +330,7 @@ validate:
     @just validate-yaml
     @just validate-json
     @just validate-kepler
+    @just validate-policy-pairs
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -359,6 +360,10 @@ validate-json:
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:
     ./scripts/check-kepler-policy.sh
+
+# Policy pairs (app scrape ingress ⊆ monitoring cluster egress, ADR-014) — mirrors CI validate job
+validate-policy-pairs:
+    ./scripts/check-policy-pairs.sh
 
 # ── Security (local — mirrors CI security.yaml; heavy, NOT in validate chain) ─
 
