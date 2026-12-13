@@ -400,8 +400,8 @@ ciliumNetworkPolicy:
   syncWave: "-1"
   dns: true
   egress:
-    apiserver: true # Alloy & prometheus-operator discovery, ServiceMonitors
-    hubble: true # hubble-relay 4244 (optional observability)
+    apiserver: true  # Alloy & prometheus-operator discovery, ServiceMonitors
+    hubble: true  # hubble-relay 4244 (optional observability)
     # Intra-monitoring: alloy -> loki 3100, prometheus 9090, grafana 3000,
     # alertmanager 9093/9094, kube-state-metrics 8080. Pod ports only:
     # 80->3000/3100 post-DNAT; 80 never matches.

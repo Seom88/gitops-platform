@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# YAML sanity (PyYAML, Helm-template-aware) + best-effort yamllint.
+# YAML sanity (PyYAML, Helm-template-aware) + yamllint.
 # Shared by CI (ci.yaml validate job) and local `just validate-yaml`.
-# NOTE: the yamllint portion is intentionally NON-blocking (warnings only) in
-# both contexts — do NOT wrap this step in CI `continue-on-error`, that would
-# soften the PyYAML sanity exit 1.
+# NOTE: yamllint errors are blocking (exit 1); warnings alone exit 0. Do NOT
+# wrap this step in CI `continue-on-error`, that would soften the PyYAML
+# sanity exit 1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,7 +40,7 @@ YAMLLINT=""
 if command -v yamllint >/dev/null 2>&1; then YAMLLINT="yamllint"; elif python3 -m yamllint --help >/dev/null 2>&1; then YAMLLINT="python3 -m yamllint"; fi
 if [ -n "$YAMLLINT" ]; then
   echo "==> yamllint gitops/ platform/ bootstrap/ (.yamllint.yaml)"
-  $YAMLLINT -c .yamllint.yaml gitops/ platform/ bootstrap/ 2>&1 || echo "⚠️  yamllint reported issues (non-blocking) — see CI SARIF / helm lint for authoritative checks"
+  $YAMLLINT -c .yamllint.yaml gitops/ platform/ bootstrap/ 2>&1
 else
   echo "   yamllint not installed — skipping (pip install yamllint / brew install yamllint)"
 fi

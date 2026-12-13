@@ -47,7 +47,7 @@ AI coding agents (opencode + gentle-ai) work inside this repository, and agents 
 
 - The runtime image is now `mcr.microsoft.com/devcontainers/base:debian13`, pinned by digest, with the non-root user `vscode` (uid 1000, `updateRemoteUserUID: false`); the hand-rolled Debian slim image is retired.
 - The "Reuse the human kubeconfig" alternative stays rejected for prod. The dedicated read-only prod ServiceAccount credential is never replaced with the host `~/.kube/config`.
-- helm, k9s, velero and kubectl are now shipped for operator workflows; the earlier "minimal image tooling" decision no longer holds.
+- helm, k9s, velero, kubectl, just, shellcheck and yamllint are now shipped for operator and lint workflows; the earlier "minimal image tooling" decision no longer holds (trivy remains CI-only, not in the image).
 - The prod credential invariant remains: the container receives the read-only ServiceAccount kubeconfig, never the prod admin kubeconfig. `.env` and the repo-root `kubeconfig` are masked with `/dev/null`; no container-engine socket or Tailscale client is mounted.
 
 ## Amendment 2026-10-26

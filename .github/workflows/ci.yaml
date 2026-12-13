@@ -69,7 +69,7 @@ jobs:
           fi
           ./scripts/shellcheck-check.sh
 
-      - name: YAML sanity + yamllint (yamllint is non-blocking inside the script)
+      - name: YAML sanity + yamllint (errors block; warnings pass)
         run: ./scripts/check-yaml.sh
 
       - name: Inline image convention (no split repository/tag in values)

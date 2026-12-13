@@ -118,7 +118,7 @@ jobs:
 | `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — all bootstrap and `scripts/` files |
 | `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`) |
 | `json sanity` | `python3 -m json.tool` over `**/*.json` skipping `charts/.git/node_modules`; warn if `renovate.json` missing |
-| `yamllint` | `continue-on-error: true` — `pip install yamllint`, `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (templates ignored, `helm lint` owns them) |
+| `yamllint` | `pip install yamllint`, `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
 Local equivalent: `just validate` (same checks, no creds). Sub-recipes: `just validate-gitops`, `just validate-platform`, `just validate-render`, `just validate-scripts`, `just validate-yaml`, `just validate-json`, `just validate-kepler`, `just validate-policy-pairs`.
 

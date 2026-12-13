@@ -175,7 +175,8 @@ RUN --mount=type=cache,target=/home/vscode/.cache/pip,uid=1000,gid=1000 \
         ruff \
         pyyaml \
         requests \
-        jinja2
+        jinja2 \
+        yamllint
 
 # nodejs
 ENV FNM_DIR=/home/vscode/.local/share/fnm \
