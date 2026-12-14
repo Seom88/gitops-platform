@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 
 scripts=(
   bootstrap/init-gitops.sh
+  bootstrap/init-sops.sh
   platform/vault/scripts/bootstrap-vault.sh
 )
 for f in scripts/*.sh; do [ -e "$f" ] && scripts+=("$f"); done

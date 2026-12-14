@@ -30,17 +30,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup Python deps (PyYAML)
+        # check-yaml.sh (YAML sanity) and check-app-contracts.sh import yaml,
+        # but ubuntu-latest ships no PyYAML (runner-images #7962) — without
+        # this the sanity gate is a soft-skip and the contracts step hard-fails.
+        # Throwaway venv exposed via GITHUB_PATH so every later step sees it,
+        # independent of the system pip policy (PEP 668 vs break-system-packages).
+        run: |
+          pydir="$(mktemp -d)/py"
+          python3 -m venv "$pydir"
+          "$pydir/bin/pip" install --quiet pyyaml
+          echo "$pydir/bin" >> "$GITHUB_PATH"
+
       - name: Secret scan (detect-secrets, baseline-gated)
-        run: |  # pragma: allowlist secret -- `detect-secrets==` pin below trips KeywordDetector; not a secret
-          python3 -m pip install --quiet detect-secrets==1.5.0
-          # Fails on NEW secrets vs .secrets.baseline; never auto-updates it.
-          # To accept a finding: `detect-secrets audit .secrets.baseline` locally.
-          # SOPS ciphertext (*.enc.yaml) and public age keys (.sops.yaml) are excluded:
-          # ciphertext is safe-by-design and churns on every re-encryption
-          # (hash-baselining it would break CI on each rotation); .sops.yaml holds
-          # only public recipient keys. Templated placeholder field names stay scanned
-          # via the baseline.
-          git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline --exclude-files '\.enc\.yaml$|\.sops\.yaml$'
+        # Logic lives in scripts/check-secrets.sh: installs into a throwaway
+        # venv because ubuntu-24.04 marks system Python externally managed
+        # (PEP 668) — a bare `pip install` fails and would break the whole job.
+        run: ./scripts/check-secrets.sh
 
       - name: Setup Helm (${{ env.HELM_VERSION }})
         uses: azure/setup-helm@v5
@@ -83,3 +89,9 @@ jobs:
 
       - name: JSON sanity (python -m json.tool)
         run: ./scripts/check-json.sh
+
+      - name: Renovate config validation (schema + migrations)
+        run: ./scripts/check-renovate.sh
+
+      - name: Per-app contracts (clean render + upgrade guard)
+        run: ./scripts/check-app-contracts.sh

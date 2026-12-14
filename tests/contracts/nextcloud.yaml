@@ -1,0 +1,29 @@
+# Nextcloud per-app contract — see tests/contracts/README.md for the schema.
+# Stateful class: an image bump can require a database upgrade ("php occ
+# upgrade"). Since T5 that upgrade runs automatically in-pod via the chart
+# entrypoint hooks declared in apps/nextcloud/values.yaml
+# (nextcloud.hooks.pre-upgrade + before-starting — see the comment there for
+# why both stages). The structural guard verifies that hook mechanism is
+# actually present in the chart values; command/namespace/deployment below
+# remain as the manual fallback the runtime probe prints when it finds an
+# upgrade pending.
+app: nextcloud
+chart: apps/nextcloud
+values:
+  - apps/nextcloud/values.yaml
+render:
+  namespace: nextcloud
+  schema_validation: true
+database_upgrade:
+  required_on_image_bump: true
+  mechanism: entrypoint-hook
+  namespace: nextcloud
+  deployment: nextcloud
+  command: "php occ upgrade"
+runtime_probe:
+  namespace: nextcloud
+  deployment: nextcloud
+  command: "php occ status"
+  fail_when_true:
+    - maintenance
+    - needsDbUpgrade
