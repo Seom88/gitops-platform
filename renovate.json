@@ -83,8 +83,10 @@
     {
       "description": "Images/charts without digest support - tags only (helmv3 OCI group, charts cannot pin digests)",
       "matchManagers": ["helmv3"],
-      "matchPackagePatterns": ["immich"],
-      "pinDigests": false
+      "pinDigests": false,
+      "matchPackageNames": [
+        "/immich/"
+      ]
     },
     {
       "description": "kubectl - pin digest on the jobs that reference it (grouping now comes from the single non-major group below)",

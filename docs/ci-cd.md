@@ -103,7 +103,8 @@ jobs:
 | Step | What it does |
 |------|--------------|
 | `checkout` | `actions/checkout@v7` `persist-credentials: false` |
-| `secret scan` | `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
+| `setup python deps` | Throwaway venv with `pyyaml`, exposed to later steps via `GITHUB_PATH` — ubuntu-latest ships no PyYAML and `check-yaml.sh`/`check-app-contracts.sh` need it |
+| `secret scan` | `scripts/check-secrets.sh` — `detect-secrets==1.5.0` in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
 | `setup-helm` | `azure/setup-helm@v5` `version: v4.3.3` |
 | `helm dependency build (gitops)` | `helm dependency build gitops` (no-op if no deps) |
 | `helm dependency build (platform charts)` | `helm repo add` longhorn/grafana/prometheus-community/tailscale/hashicorp + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
@@ -115,12 +116,15 @@ jobs:
 | `clean-checkout render matrix` | `scripts/check-render-matrix.sh ref:HEAD` — archives the committed tree to a temp dir (no gitignored `charts/`; immune to lock mutations from earlier CI steps), runs lock-exact `helm dependency build` (fails on `Chart.yaml`↔`Chart.lock` drift or a missing lockfile) and `helm template` for every `apps/*` + `platform/*` chart, so vendored-dependency-only passes fail here instead of in production |
 | `kepler policy` | `scripts/check-kepler-policy.sh` — asserts apiserver/kubelet/probe/scrape flows in the rendered kepler policies |
 | `policy pairs` | `scripts/check-policy-pairs.sh` — discovers every chart with `ciliumNetworkPolicy.ingress.scrape.enabled` and asserts its scrape ports are covered by monitoring's `clusterPorts` egress |
-| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — all bootstrap and `scripts/` files |
+| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — 24 scripts: 3 bootstrap (init-gitops, init-sops, bootstrap-vault) + `scripts/*.sh` + `.devcontainer/scripts/*.sh` |
 | `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`) |
+| `inline image convention` | `scripts/check-inline-images.sh` — fail on split `repository:` + `tag:` blocks in `values*.yaml` (invisible to Renovate Manager 1) |
 | `json sanity` | `python3 -m json.tool` over `**/*.json` skipping `charts/.git/node_modules`; warn if `renovate.json` missing |
-| `yamllint` | `pip install yamllint`, `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
+| `renovate config validation` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` (schema, option names, config migrations) |
+| `per-app contracts` | `scripts/check-app-contracts.sh` — every app contract renders cleanly from a pristine copy + upgrade guard present |
+| `yamllint` | `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (preinstalled on the runner; templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
-Local equivalent: `just validate` (same checks, no creds). Sub-recipes: `just validate-gitops`, `just validate-platform`, `just validate-render`, `just validate-scripts`, `just validate-yaml`, `just validate-json`, `just validate-kepler`, `just validate-policy-pairs`.
+Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`.
 
 ### `security.yaml` — Security jobs (Trivy scans, no cluster)
 
@@ -140,7 +144,7 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 
 ### Secret scan (`Secret scan` step in the `validate` job of `ci.yaml`)
 
-`detect-secrets-hook --baseline .secrets.baseline` fails the run on any new potential secret; the baseline is never auto-updated (audit locally with `detect-secrets audit .secrets.baseline`). Same hook runs locally via `pre-commit install` — see [Getting Started](./getting-started.md#pre-commit-fast-local-checks).
+`detect-secrets-hook --baseline .secrets.baseline` fails the run on any new potential secret; the baseline is never auto-updated (audit locally with `detect-secrets audit .secrets.baseline`). The install runs in a throwaway venv because the runner's system Python is externally managed (PEP 668). Same hook runs locally via `just validate-secrets` and `pre-commit install` — see [Getting Started](./getting-started.md#pre-commit-fast-local-checks).
 
 ## Quality gates
 
@@ -152,14 +156,16 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Cilium policy pairs | Scrape ingress ports ⊆ monitoring `clusterPorts`, consumers auto-discovered from values | `ci.yaml`, `just validate-policy-pairs` |
 | Kepler policy completeness | apiserver 443/6443, kubelet 10250, probe + scrape ports present in the render | `ci.yaml`, `just validate-kepler` |
 | Helm dependencies | `helm dependency build/update gitops` + `platform/*/` (with `helm repo add` for 6 repos) | `ci.yaml`, `just validate-platform`, `just helm-deps` |
-| Shell lint | `shellcheck bootstrap/init-gitops.sh` + `platform/vault/scripts/bootstrap-vault.sh` | `ci.yaml`, `just validate-scripts` |
+| Shell lint | `scripts/shellcheck-check.sh` — 24 scripts (3 bootstrap incl. `init-sops.sh`, `scripts/*.sh`, `.devcontainer/scripts/*.sh`) | `ci.yaml`, `just validate-scripts` |
 | YAML syntax | `PyYAML safe_load_all` (Helm templates skipped) + `.yamllint.yaml` | `ci.yaml`, `just validate-yaml` |
 | JSON syntax | `python3 -m json.tool` over `**/*.json` | `ci.yaml`, `just validate-json` |
 | Inline image convention | No split `repository:` blocks in `values*.yaml` (Renovate-manager-1 invisible) | `ci.yaml` (`validate-images`), `just validate-images`, pre-commit hook |
-| Secret scan | `detect-secrets-hook --baseline .secrets.baseline` (fail on new) | `ci.yaml`, `.pre-commit-config.yaml` |
+| Secret scan | `scripts/check-secrets.sh` — `detect-secrets-hook --baseline .secrets.baseline` in a throwaway venv (fail on new) | `ci.yaml`, `just validate-secrets`, `.pre-commit-config.yaml` |
 | Image scan | `trivy-action@v0.36.0`, `HIGH,CRITICAL` + SARIF (fail-closed for pinned images, advisory for upstream) | `security.yaml`, `just scan`, `.trivyignore` |
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
-| Full local CI | `just validate` (gitops + platform + render + scripts + images + yaml + json + kepler-policy + policy-pairs) | `justfile` |
+| Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
+| App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
+| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts) | `justfile` |
 | Hardened inputs | `helm lint` strict, `null` guards in bootstrap, CSI wait gate before Vault | [Getting Started](./getting-started.md), `bootstrap/init-gitops.sh` |
 
 ## Justfile
@@ -180,13 +186,16 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | `argocd-password` | `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | `vault-token` | Derive `vault-unseal-keys` secret name from pod label `app.kubernetes.io/instance` + `kubectl get secret ... -o jsonpath='{.data.root-token}' \| base64 -d` |
 | `status` | `kubectl get nodes -o wide` + `kubectl get pods -n argocd/vault/monitoring` |
-| `validate` | Runs all local validations (`validate-gitops` + `validate-platform` + `validate-render` + `validate-scripts` + `validate-images` + `validate-yaml` + `validate-json` + `validate-kepler` + `validate-policy-pairs`) — mirrors `ci.yaml` validate job |
+| `validate` | Runs all local validations (`validate-gitops` + `validate-render` + `validate-platform` + `validate-secrets` + `validate-scripts` + `validate-images` + `validate-yaml` + `validate-json` + `validate-renovate` + `validate-kepler` + `validate-policy-pairs` + `validate-contracts`) — mirrors `ci.yaml` validate job; render before platform so lock mutations cannot mask drift |
 | `validate-gitops` | `helm dependency build` + `helm lint` prod/dev + `helm template` prod/dev empty check |
 | `validate-platform` | `helm repo add` (6 repos) + `helm dependency update/build` + `helm lint` per `platform/*/` |
 | `validate-render` | Render every `apps/*` + `platform/*` chart from a pristine temp tree (no gitignored `charts/`); catches clean-checkout-only failures |
 | `validate-kepler` | Assert kepler apiserver/kubelet/probe/scrape flows in the rendered policies |
 | `validate-policy-pairs` | Auto-discover scrape consumers and assert their ports ⊆ monitoring `clusterPorts` |
-| `validate-scripts` | `shellcheck bootstrap/init-gitops.sh` + `platform/vault/scripts/bootstrap-vault.sh` (soft-fail if missing) |
+| `validate-scripts` | `shellcheck` over 24 scripts — 3 bootstrap (incl. `init-sops.sh`), `scripts/*.sh`, `.devcontainer/scripts/*.sh` (soft-fail if missing) |
+| `validate-secrets` | `scripts/check-secrets.sh` — detect-secrets in a throwaway venv, baseline-gated |
+| `validate-renovate` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` |
+| `validate-contracts` | `scripts/check-app-contracts.sh` — clean render + upgrade guard per app contract |
 | `validate-images` | Fail on split `repository:` + `tag:` blocks in `values*.yaml` (invisible to Renovate Manager 1 — use inline `image:`) — mirrors CI, same pre-commit hook |
 | `validate-yaml` | `PyYAML` sanity + `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` |
 | `validate-json` | `python3 -m json.tool` over `**/*.json` |

@@ -320,18 +320,25 @@ status-cluster:
 
 # ── Validate (local — mirrors CI validate job) ──────
 
-# Run all local validations (gitops + platform + render + scripts + images + yaml + json + kepler-policy + policy-pairs)
+# Run all local validations (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts)
+# render runs BEFORE platform: validate-platform's `helm dependency update`
+# rewrites Chart.lock in the worktree, and validate-render (no arg) copies the
+# dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
+# and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + platform + render + scripts + images + yaml + json + kepler-policy + policy-pairs)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts)"
     @just validate-gitops
-    @just validate-platform
     @just validate-render
+    @just validate-platform
+    @just validate-secrets
     @just validate-scripts
     @just validate-images
     @just validate-yaml
     @just validate-json
+    @just validate-renovate
     @just validate-kepler
     @just validate-policy-pairs
+    @just validate-contracts
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -362,6 +369,15 @@ validate-yaml:
 validate-json:
     ./scripts/check-json.sh
 
+# Renovate config validation (renovate-config-validator) — mirrors CI validate job
+validate-renovate:
+    ./scripts/check-renovate.sh
+
+# Secret scan (detect-secrets, baseline-gated, venv install) — mirrors CI validate job
+validate-secrets:
+    ./scripts/check-secrets.sh
+
+# Per-app contracts (clean render + upgrade guard) — mirrors CI validate job
 validate-contracts:
     ./scripts/check-app-contracts.sh
 
