@@ -7,12 +7,12 @@ dependencies:
   version: 96.2.1
 - name: alloy
   repository: https://grafana.github.io/helm-charts
-  version: 1.16.0
+  version: 1.16.1
 - name: s3-bucket-lib
   repository: file://../s3-bucket-lib
   version: 0.1.0
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:50f1e517e9dde7134592db38b411c8165667d2d995aa35d113afe531074ada71
-generated: "2026-12-13T01:06:23.740869949Z"
+digest: sha256:836b76045037dd9cf50200225ea529b2d002366179c425be203b97f101b6b45c
+generated: "2026-12-14T01:07:51.821941745Z"
