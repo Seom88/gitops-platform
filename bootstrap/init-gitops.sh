@@ -83,7 +83,7 @@ ensureTailscaleCredentials() {
     echo -e "${GREEN}  [Tailscale] Namespace tailscale exists.${NC}"
   fi
 
-  # Resolve credentials: K8S_TS_OAUTH_CLIENT_ID / K8S_TS_OAUTH_SECRET (GitHub Secrets / local env)
+  # Resolve credentials: K8S_TS_OAUTH_CLIENT_ID / K8S_TS_OAUTH_SECRET (local env)
   TS_CLIENT_ID="${K8S_TS_OAUTH_CLIENT_ID:-}"
   TS_CLIENT_SECRET="${K8S_TS_OAUTH_SECRET:-${K8S_TS_OAUTH_CLIENT_SECRET:-}}"
 

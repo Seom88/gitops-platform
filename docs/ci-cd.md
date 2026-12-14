@@ -63,7 +63,7 @@ One-time bootstrap and any repair richer than Argo's self-heal need the admin ku
 
 1. `just secrets-apply` — SOPS + operator OAuth + Velero fallback from `.env` (single credential source, gitignored).
 2. Install ArgoCD itself (prerequisite — ArgoCD bootstrap owns it, not this repo's charts).
-3. `just init-prod` → `./bootstrap/init-gitops.sh prod` — ensures credentials, installs the App-of-Apps, wave-0 Longhorn CSI gate, status checks. Idempotent; rerun to verify status. For dev: `just init-dev` (`values-dev.yaml`, targetRevision `dev` branch).
+3. `just init-prod` → `./bootstrap/init-gitops.sh prod` — ensures credentials, installs the App-of-Apps, Longhorn CSI gate, status checks. Idempotent; rerun to verify status. For dev: `just init-dev` (`values-dev.yaml`, targetRevision `dev` branch).
 4. `bootstrap/init-sops.sh` runs inside `just secrets-apply`; on a bare cluster it seeds namespaces + decrypted secrets.
 
 For forks: nothing cluster-side to configure. The only GitHub-side assets remain the repo vars consumed by CI (none cluster-related) and — once Vault returns with the external-secrets recovery system — secret seeding moves in-cluster and the SOPS story ends (see ADR-017, Vault paused not deleted).
@@ -75,7 +75,7 @@ For forks: nothing cluster-side to configure. The only GitHub-side assets remain
 | `force_reapply` manual dispatch | `just init-prod-force` |
 | CI status/diagnostics run | `just init-prod` (idempotent rerun) or `just status-cluster` |
 | Auto-apply on secret rotation | `just secrets-apply` (reapplies + rollout-restarts the operator — see `scripts/tailscale-secret.sh`) |
-| Tailnet connectivity from runners | Gone — runners never join the tailnet; `tag:cicd` releases can be reclaimed in the Tailscale admin console |
+| Tailnet connectivity from runners | Gone — runners never join the tailnet |
 
 ### `ci.yaml` — Validate (fast feedback, no cluster)
 
@@ -92,7 +92,7 @@ permissions:
   contents: read
 
 env:
-  HELM_VERSION: v4.3.3
+  HELM_VERSION: # Renovate-pinned — see .github/workflows/
 
 jobs:
   validate:
@@ -102,10 +102,10 @@ jobs:
 
 | Step | What it does |
 |------|--------------|
-| `checkout` | `actions/checkout@v7` `persist-credentials: false` |
+| `checkout` | `actions/checkout` `persist-credentials: false` |
 | `setup python deps` | Throwaway venv with `pyyaml`, exposed to later steps via `GITHUB_PATH` — ubuntu-latest ships no PyYAML and `check-yaml.sh`/`check-app-contracts.sh` need it |
-| `secret scan` | `scripts/check-secrets.sh` — `detect-secrets==1.5.0` in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
-| `setup-helm` | `azure/setup-helm@v5` `version: v4.3.3` |
+| `secret scan` | `scripts/check-secrets.sh` — `detect-secrets` (pinned in the script) in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
+| `setup-helm` | `azure/setup-helm`, version from `HELM_VERSION` in the workflow |
 | `helm dependency build (gitops)` | `helm dependency build gitops` (no-op if no deps) |
 | `helm dependency build (platform charts)` | `helm repo add` longhorn/grafana/prometheus-community/tailscale/hashicorp + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
 | `lint gitops (prod)` | `helm lint gitops -f gitops/values.yaml` |
@@ -133,7 +133,7 @@ Triggers: `push` + weekly cron (`0 4 * * 1`, Mondays 04:00 UTC) + `workflow_disp
 | Job | What it does |
 |-----|--------------|
 | `discover` | Renders every chart (`platform/*/` + `apps/*/`, same repo/dependency prep as Validate, `s3.tailnetFqdn=s3-validate.invalid` for Velero) and collects the unique `image:`/`imageName:` refs into a JSON array output (`images`) — no hardcoded list, so Renovate bumps are scanned automatically; a second output (`pinned`) holds the digest-pinned first-party subset that gates fail-closed (matched by repo prefix, so tag/digest bumps keep flowing into the gate). The `image:` matcher also covers `- image:` list-item form (initContainers) and `imageName:` (CNPG Postgres images). The source grep additionally parses one-line inline maps (`image: { repository: X, tag: T })` so charts that cannot render in CI still contribute their values-declared images — those entries may duplicate their rendered counterpart (e.g. `library/nextcloud` alongside `docker.io/library/nextcloud`); Trivy resolves both to the same image |
-| `trivy-images` | [`aquasecurity/trivy-action@v0.36.0`](https://github.com/aquasecurity/trivy-action) matrix over `fromJson(needs.discover.outputs.images)` with `scanners: vuln`, `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, and a dynamic `exit-code` (`1` only when the exact ref is in `pinned`; `0` otherwise) — per image a visible `table` scan plus a `sarif` scan uploaded via `github/codeql-action/upload-sarif@v4` (`if: always()`, `category: trivy-<sanitized-name>`). Pinned refs use `continue-on-error: false`; advisory refs still report table and SARIF findings but use `exit 0` and `continue-on-error: true`. The job checks out the repo so Trivy applies `.trivyignore` |
+| `trivy-images` | [`aquasecurity/trivy-action`](https://github.com/aquasecurity/trivy-action) matrix over `fromJson(needs.discover.outputs.images)` with `scanners: vuln`, `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, and a dynamic `exit-code` (`1` only when the exact ref is in `pinned`; `0` otherwise) — per image a visible `table` scan plus a `sarif` scan uploaded via `github/codeql-action/upload-sarif` (`if: always()`, `category: trivy-<sanitized-name>`). Pinned refs use `continue-on-error: false`; advisory refs still report table and SARIF findings but use `exit 0` and `continue-on-error: true`. The job checks out the repo so Trivy applies `.trivyignore` |
 | `trivy-config` | `scan-type: config`, `scan-ref: .` → `trivy-config.sarif` + SARIF upload — complements the PSA restricted policy (v2) |
 
 All jobs run with `permissions: contents: read` + `security-events: write` (least privilege for SARIF upload). Digest-pinned first-party images (homepage, kubectl jobs, velero plugin, aws-cli bucket-init, nextcloud app — digest travels inside the tag) block the workflow on HIGH/CRITICAL findings outside `.trivyignore`; upstream subchart images are advisory (`continue-on-error: true`) because only upstream releases fix them — they stay pinned transitively via `Chart.lock` and are re-scanned weekly. Image names contain `/` and `:`, so the SARIF filename is derived in bash (`safe=${IMAGE//[:\/]/_}`). A chart that fails to render is skipped with a warning instead of breaking discovery; empty discovery fails loudly rather than passing vacuously. Consciously accepted CVEs go in `.trivyignore` (one per line, with justification and review date).
@@ -161,7 +161,7 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | JSON syntax | `python3 -m json.tool` over `**/*.json` | `ci.yaml`, `just validate-json` |
 | Inline image convention | No split `repository:` blocks in `values*.yaml` (Renovate-manager-1 invisible) | `ci.yaml` (`validate-images`), `just validate-images`, pre-commit hook |
 | Secret scan | `scripts/check-secrets.sh` — `detect-secrets-hook --baseline .secrets.baseline` in a throwaway venv (fail on new) | `ci.yaml`, `just validate-secrets`, `.pre-commit-config.yaml` |
-| Image scan | `trivy-action@v0.36.0`, `HIGH,CRITICAL` + SARIF (fail-closed for pinned images, advisory for upstream) | `security.yaml`, `just scan`, `.trivyignore` |
+| Image scan | `trivy-action`, `HIGH,CRITICAL` + SARIF (fail-closed for pinned images, advisory for upstream) | `security.yaml`, `just scan`, `.trivyignore` |
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
 | Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
 | App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
@@ -227,7 +227,7 @@ Regex managers cover hardcoded `image:` lines (`platform/*/templates`, `apps/*/t
 
 ## Velero bootstrap
 
-Velero lives outside Vault/ESO (chicken-egg: it backs up Vault). Credentials come primarily from SOPS (`platform/velero/sops/cloud-credentials.enc.yaml`, dedicated keys — see [Velero](./cluster-recovery.md) and [RustFS IAM](./rustfs-iam.md)), applied by `bootstrap/init-sops.sh`. `bootstrap/init-gitops.sh:ensureVeleroCredentials()` only creates an ephemeral `Secret velero/cloud-credentials` from `AWS_*` when the Secret is missing (`.env` / shell env — the same S3 creds used for the SOPS age-key fetch). The chart consumes it via `credentials.existingSecret: cloud-credentials` and a `Job velero-bucket-init` creates the `velero-homelab` bucket idempotently: ArgoCD `Sync` hook at sync-wave `0` with `hook-weight: "-1"`, so it runs first *within* wave `0` (ahead of the chart's own resources, which have no hook-weight) and never blocks itself.
+Velero lives outside Vault/ESO (chicken-egg: it backs up Vault). Credentials come primarily from SOPS (`platform/velero/sops/cloud-credentials.enc.yaml`, dedicated keys — see [Velero](./cluster-recovery.md) and [RustFS IAM](./rustfs-iam.md)), applied by `bootstrap/init-sops.sh`. `bootstrap/init-gitops.sh:ensureVeleroCredentials()` only creates an ephemeral `Secret velero/cloud-credentials` from `AWS_*` when the Secret is missing (`.env` / shell env — the same S3 creds used for the SOPS age-key fetch). The chart consumes it via `credentials.existingSecret: cloud-credentials` and a `Job velero-bucket-init` creates the `velero-homelab` bucket idempotently: ArgoCD `Sync` hook (see `platform/velero/templates/job-bucket-init.yaml`), so it runs ahead of the chart's own resources and never blocks itself.
 
 Details, bucket creation, verification, and troubleshooting: **[Velero →](./cluster-recovery.md)**.
 

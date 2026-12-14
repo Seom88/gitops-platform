@@ -95,12 +95,12 @@ The engram memory binary is prebuilt at `/home/vscode/.local/bin/engram` (built 
 
 The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfile`, `.dockerignore`), on `mcr.microsoft.com/devcontainers/base:debian13` pinned by digest. It ships:
 
-- git, curl, kubectl `v1.37.1`, helm `v3.22.1`, velero `v1.18.4`, k9s `v0.51.0`
-- Node.js `24.22.0` via fnm and pnpm `12.15.0`
+- git, curl, kubectl, helm, velero, k9s (versions pinned in `.devcontainer/Dockerfile`)
+- Node.js via fnm and pnpm (pinned in `.devcontainer/Dockerfile`)
 - python3 with uv and a virtualenv at `/opt/venv`
 - shellcheck, jq/yq, ripgrep
 - fish and starship (gruvbox-rainbow preset)
-- omp (oh-my-pi) `v19.5.1` — coding agent, at `/home/vscode/.local/bin/omp`
+- omp (oh-my-pi) — coding agent, at `/home/vscode/.local/bin/omp` (pinned in `.devcontainer/Dockerfile`)
 - engram prebuilt at `/home/vscode/.local/bin/engram`
 
 Deliberately absent: the Tailscale client, any container-engine socket, a host Go toolchain, trivy, and `just` (a host-side convenience only).

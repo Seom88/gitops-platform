@@ -2,8 +2,6 @@
 
 ![Backend](https://img.shields.io/badge/Backend-RustFS_S3_velero--homelab-blue?style=flat-square)
 ![Namespace](https://img.shields.io/badge/Namespace-velero-green?style=flat-square)
-![Chart](https://img.shields.io/badge/Chart-vmware--tanzu%2Fvelero_12.2.1-orange?style=flat-square)
-![App](https://img.shields.io/badge/App-1.18.2-yellow?style=flat-square)
 
 Velero backs up cluster manifests and workload data (everything except Vault — see Vault policy below) to an external RustFS S3 bucket (`velero-homelab` at `https://rustfs.lonk-mirfak.ts.net`, from `sharedS3.tailnetFqdn`) with GitOps automation and no manual bucket setup. RustFS aborts TLS unless SNI equals its LE-cert FQDN, so every consumer dials the FQDN; the bucket-init Job resolves the FQDN directly via kube-dns → coredns-custom (`lonk-mirfak.ts.net → 100.100.100.100`) → node tailscaled with `--accept-dns`, gates on private IPs, and pins the FQDN to those IPs in `/etc/hosts` at runtime (live SNI evidence 2026-09-23).
 
@@ -24,14 +22,14 @@ aws_secret_access_key=...
 ```mermaid
 flowchart LR
     ENV["SOPS *.enc.yaml<br/>dedicated keys"] --> BOOT["bootstrap/init-sops.sh<br/>Secret cloud-credentials"]
-    BOOT --> JOB["Job velero-bucket-init<br/>hook Sync wave 0"]
-    JOB --> CHART["Helm chart velero<br/>vmware-tanzu 12.2.1 / app 1.18.2"]
+    BOOT --> JOB["Job velero-bucket-init<br/>hook Sync"]
+    JOB --> CHART["Helm chart velero<br/>vmware-tanzu"]
     CHART --> BSL["BackupStorageLocation default<br/>bucket velero-homelab (RustFS)"]
     BSL --> RUSTFS[("RustFS S3")]
     CHART -.->|excluded| VAULT["Vault ns<br/>re-bootstrap, never restore"]
 ```
 
-Wave `-2` `tailscale-operator` (tailnet DNS stub `coredns-custom` in `kube-system`: `lonk-mirfak.ts.net → 100.100.100.100`, the node tailscaled resolver with `--accept-dns`) → wave `-1` `longhorn` → wave `0` `velero` → wave `1` `vault` when Vault is explicitly enabled. The bucket-init Job resolves the FQDN via kube-dns (private-IP gate + runtime hosts-pin of the FQDN); the velero server pod resolves the FQDN through the same chain (pods → kube-dns → `coredns-custom` → node tailscaled). Guarantees DNS and storage are ready before an enabled Vault instance creates PVCs.
+Sync ordering (see `gitops/templates/platform/`, filenames encode the wave): the ts-operator Application (tailnet DNS stub `coredns-custom` in `kube-system`: `lonk-mirfak.ts.net → 100.100.100.100`, the node tailscaled resolver with `--accept-dns`) gates Longhorn, which gates Velero, which gates Vault when explicitly enabled. The bucket-init Job resolves the FQDN via kube-dns (private-IP gate + runtime hosts-pin of the FQDN); the velero server pod resolves the FQDN through the same chain (pods → kube-dns → `coredns-custom` → node tailscaled). Guarantees DNS and storage are ready before an enabled Vault instance creates PVCs.
 
 ## Schedules
 
@@ -57,7 +55,7 @@ Hourly crash-consistency for Vault volumes is a Longhorn local snapshot instead:
 
 One Job per bucket: `s3.bucket` keeps the legacy `velero-bucket-init` Job;
 each `s3.extraBuckets` entry renders `velero-bucket-init-<name>` (same
-ArgoCD `Sync` / wave `0` / `Prune=false` annotations). The shell logic lives
+ArgoCD `Sync` / `Prune=false` annotations). The shell logic lives
 once in `templates/_bucket-init.tpl` (`velero.bucketInitScript`).
 
 ```yaml
@@ -106,7 +104,7 @@ velero backup get
 | `Chart.yaml` / `values.yaml` | Wrapper chart and schedules/storage config |
 | `templates/job-bucket-init.yaml` | Sync hook that creates the bucket idempotently |
 | `templates/networkpolicies.yaml` | Scopes tailnet egress to `velero` namespace |
-| `gitops/templates/apps/05-velero.yaml` | ArgoCD Application (wave 0) |
+| `gitops/templates/platform/00-velero.yaml` | ArgoCD Application |
 | `bootstrap/init-gitops.sh` | Creates `cloud-credentials` Secret |
 
 ## References

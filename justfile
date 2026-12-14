@@ -174,7 +174,7 @@ secrets-apply:
       set -a; source .env; set +a
     fi
     if [ ! -f .env ]; then
-      echo "⚠️  .env not found — using shell / CI env (GitHub Secrets)" >&2
+      echo "⚠️  .env not found — using shell env" >&2
     fi
     # Install secrets
     ./bootstrap/init-sops.sh

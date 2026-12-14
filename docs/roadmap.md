@@ -37,7 +37,7 @@ Stated precisely, because the previous "10 charts — Complete" claim was wrong 
 The `argocd` and `external-secrets` workloads are **not first-party charts in this repo**; there is no `platform/argocd/` or `platform/external-secrets/` directory to add a template to. They are:
 
 - **`argocd`** — a cluster **prerequisite**, pre-installed before this repo syncs. Policy for it belongs in the provisioning layer.
-- **`external-secrets`** — the upstream chart `charts.external-secrets.io` version `2.11.0`, applied as an ArgoCD `Application` from [`gitops/templates/platform/00-external-secrets.yaml`](../gitops/templates/platform/00-external-secrets.yaml). Policy for it belongs in that manifest or a new first-party chart, not in a vendored template.
+- **`external-secrets`** — the upstream chart `charts.external-secrets.io` (`targetRevision` pinned in the manifest), applied as an ArgoCD `Application` from [`gitops/templates/platform/00-external-secrets.yaml`](../gitops/templates/platform/00-external-secrets.yaml). Policy for it belongs in that manifest or a new first-party chart, not in a vendored template.
 
 Both are currently disabled by default (`vault.enabled: false`, `eso.enabled: false` — see [`gitops/values.yaml`](../gitops/values.yaml)), which reduces today's exposure but does not close the gap: re-enabling them per [ADR-017](./adrs/017-vault-paused-sops-default.md) restores it. [`docs/networking.md`](./networking.md) is the detailed reference for the policy model.
 
@@ -72,7 +72,7 @@ The scope for v1.0 is defined as Phases 1 through 4. Items previously labeled "P
 - [x] cert-manager for automated TLS
 - [x] Tailscale operator with secure ingress (no public ports)
 - [x] ArgoCD with custom health checks
-- [x] Longhorn as distributed storage (wave -1)
+- [x] Longhorn as distributed storage
 - [x] Prometheus + Grafana + Loki
 - [x] External RustFS as S3-compatible storage (Loki + Velero buckets)
 - [x] Architecture Decision Records (ADRs)
@@ -89,7 +89,7 @@ The scope for v1.0 is defined as Phases 1 through 4. Items previously labeled "P
 - [x] Longhorn — distributed block storage
 - [x] External RustFS — S3-compatible object storage
 - [x] Loki → RustFS integration for centralized logging (SingleBinary + gateway, bucket `loki`)
-- [x] Velero — **automated backup** (wave 0, S3-compatible RustFS backend, bucket `velero-homelab`, FQDN injected from `gitops/values.yaml`; `daily-full` 18:00 UTC, all namespaces, 7d TTL, Longhorn volumes via FsBackup; subchart `12.2.1` / app `1.18.2`) — deployed and running. Vault is excluded by policy; its hourly protection is the Longhorn `vault-hourly-snapshot` RecurringJob, not a Velero schedule. **Manual restore executed** (immich pilot, Oct 2026) and working after the runbook fixes; the formal drill with RTO/RPO evidence is deferred to v2.0. See [What blocks v1.0.0](#what-blocks-v100).
+- [x] Velero — **automated backup** (S3-compatible RustFS backend, bucket `velero-homelab`, FQDN injected from `gitops/values.yaml`; `daily-full` 18:00 UTC, all namespaces, 7d TTL, Longhorn volumes via FsBackup; versions pinned in `platform/velero/Chart.yaml`) — deployed and running. Vault is excluded by policy; its hourly protection is the Longhorn `vault-hourly-snapshot` RecurringJob, not a Velero schedule. **Manual restore executed** (immich pilot, Oct 2026) and working after the runbook fixes; the formal drill with RTO/RPO evidence is deferred to v2.0. See [What blocks v1.0.0](#what-blocks-v100).
 
 ### Phase 4 — Hardening & Developer Experience ✅ Complete
 
@@ -107,7 +107,7 @@ Scope closed for v1.0.0. The Cilium CNI (breaking change at the infrastructure l
 - [x] Status verifier (rerun bootstrap to check cluster health)
 - [x] `just validate` + `just scan` as local mirrors of CI validation (incl. Trivy summary table)
 - [x] Pre-commit fast gates (secrets, yaml/json, yamllint, shellcheck)
-- [x] Real application examples deployed (Homepage digest-pinned dashboard, wave 3 `apps/homepage` + Immich on CloudNativePG, wave 5 `apps/immich` + Nextcloud on CloudNativePG with shared Valkey cache, wave 6 `apps/nextcloud`)
+- [x] Real application examples deployed (Homepage digest-pinned dashboard `apps/homepage` + Immich on CloudNativePG `apps/immich` + Nextcloud on CloudNativePG with shared Valkey cache `apps/nextcloud`)
 
 ---
 
@@ -188,7 +188,7 @@ Reduce Tailscale as a single point of trust and cut tailnet sprawl while keeping
 ### Supply chain & image security
 
 - Supply chain hardening — chart signing, SBOM, dependency scanning
-- Trivy Operator via ArgoCD (`trivy-system`, automated sync, `ignoreUnfixed: true`) — ✅ chart + Application added (`platform/trivy-operator`, wave 3); continuous in-cluster scanning every 6h, results as CRDs integrated with Prometheus; complements CI-time `Security` workflow
+- Trivy Operator via ArgoCD (`trivy-system`, automated sync, `ignoreUnfixed: true`) — ✅ chart + Application added (`platform/trivy-operator`); continuous in-cluster scanning every 6h, results as CRDs integrated with Prometheus; complements CI-time `Security` workflow
 
 ### Automation
 
@@ -214,12 +214,12 @@ Reduce Tailscale as a single point of trust and cut tailnet sprawl while keeping
 - [x] Zero-trust ingress via Tailscale
 - [x] Longhorn + RustFS (external S3)
 - [x] Prometheus + Grafana + Loki + Alloy (DaemonSet log collector)
-- [x] Velero — **automated backup** (Wave 0, RustFS S3 `velero-homelab`, chart `12.2.1` / app `1.18.2`)
+- [x] Velero — **automated backup** (RustFS S3 `velero-homelab`)
 - [x] Cilium CNI (eBPF, Gateway API, CiliumNetworkPolicy) — Cilium 1.20.1 + Gateway API 1.2.3 (ADR-014)
 - [x] Validation CI (GitHub Actions)
 - [x] Git secrets gate — `detect-secrets` hook + baseline + CI step
 - [x] Trivy in CI (fail-closed `Security` workflow for digest-pinned images; deployment remains ArgoCD pull) + advisory misconfig scans, SARIF
-- [x] Real application examples (Homepage digest-pinned, wave 3 `apps/homepage`; Immich on CloudNativePG, wave 5; Nextcloud on CloudNativePG + shared Valkey, wave 6)
+- [x] Real application examples (Homepage digest-pinned `apps/homepage`; Immich on CloudNativePG `apps/immich`; Nextcloud on CloudNativePG + shared Valkey `apps/nextcloud`)
 - [x] Architecture Decision Records
 
 **Built but paused — not v1.0.0 deliverables:**

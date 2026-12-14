@@ -91,7 +91,7 @@ open https://prometheus.lonk-mirfak.ts.net/
 
 ### Key Files
 
-- Operator deployment: [`platform/ts-operator/Chart.yaml`](../platform/ts-operator/Chart.yaml) (wave `-2`)
+- Operator deployment: [`platform/ts-operator/Chart.yaml`](../platform/ts-operator/Chart.yaml)
 - Per-app Ingresses: each chart renders its own `tailscale-ingress.yaml` (one Ingress + device per app)
   - `homepage`, `monitoring` (`grafana` + `prometheus`), `longhorn`, `immich`, `nextcloud` (+ `collabora` from the bundled CODE subchart) — hostnames via `tailscaleIngress` values (`-dev` in dev)
   - Orphans (`argocd`, `hubble`) ship from [`platform/ts-operator/templates/infra/`](../platform/ts-operator/templates/infra/)
@@ -159,38 +159,16 @@ GitOps ensures:
 
 ### App Dependency Graph
 
-```
-Wave -2 (Healthy required):
-  └── ts-operator          ← Must be healthy; gates every later wave; owns orphan argocd/hubble Ingresses
+Sync ordering lives in the manifests — [`gitops/templates/platform/`](../gitops/templates/platform/) and [`gitops/templates/apps/`](../gitops/templates/apps/): each file is prefixed with its wave and carries the `argocd.argoproj.io/sync-wave` annotation + `wave-policy` label. What matters operationally:
 
-Wave -1 (Healthy required):
-  ├── cert-manager   ← Must be ready
-  ├── cloudnative-pg ← PostgreSQL operator before any app Cluster
-  └── longhorn       ← Must be healthy + CSI-gated
-
-Wave 0 (Healthy required):
-  ├── external-secrets ← Must be ready
-  └── velero           ← Backup; bucket-init hook waits for ts.net DNS; NPs scope egress to velero only
-
-Wave 1 (Healthy required):
-  └── vault          ← Depends on wave 0 (paused by default — ADR-017; SOPS is the live secrets path)
-
-Wave 2 (Healthy required):
-  └── valkey         ← Shared cache service (namespace valkey); consumed by immich (redis db 0, Bull queues) and nextcloud (redis db 1, cache + locking) over valkey.valkey.svc.cluster.local
-
-Wave 3 (Sync-only):
-  ├── monitoring     ← Prometheus + Grafana + Loki (external RustFS S3) + Alloy DaemonSet (stateless, RBAC auto); owns grafana/prometheus Ingresses
-  ├── trivy-operator ← In-cluster scan every 6h (CRDs + Prometheus metrics); complements CI-time Trivy
-  └── homepage       ← User app (dashboard); `myDomain` suffix for links only
-
-Wave 5 (Sync-only):
-  └── immich         ← User app on CloudNativePG (library 30Gi×2, DB 3Gi×2) + shared valkey
-
-Wave 6 (Sync-only):
-  └── nextcloud      ← User app on CloudNativePG (data 50Gi longhorn-encrypted, DB 3Gi×2) + shared valkey (redis db 1); ingresses nextcloud.lonk-mirfak.ts.net + collabora.lonk-mirfak.ts.net (CODE editor, dedicated hostname per ADR-023)
-
-No `ts-ingress` chart — deleted; each chart owns its per-app Tailscale Ingress (ADR-018 + consolidation amendment).
-```
+- **ts-operator** — healthy gate for everything behind it; owns the orphan argocd/hubble Ingresses
+- **cert-manager / cloudnative-pg** — must be ready before apps; **Longhorn** — healthy + CSI-gated before the data layer
+- **external-secrets / velero** — velero's bucket-init hook waits for ts.net DNS; NetworkPolicies scope egress to velero only
+- **vault** — paused by default (ADR-017; SOPS is the live secrets path)
+- **valkey** — shared cache consumed by immich (redis db 0, Bull queues) and nextcloud (redis db 1, cache + locking) over `valkey.valkey.svc.cluster.local`
+- **monitoring** — Prometheus + Grafana + Loki (external RustFS S3) + Alloy DaemonSet; owns grafana/prometheus Ingresses · **trivy-operator** — in-cluster scan every 6h, complements CI-time Trivy · **homepage** — dashboard
+- **immich / nextcloud** — on CloudNativePG + shared valkey; nextcloud adds collabora (CODE editor, dedicated hostname, ADR-023)
+- No `ts-ingress` chart — each chart owns its per-app Tailscale Ingress (ADR-018 + consolidation amendment)
 
 ### Key Files
 
@@ -198,7 +176,8 @@ No `ts-ingress` chart — deleted; each chart owns its per-app Tailscale Ingress
 - Platform apps: [`gitops/templates/platform/`](../gitops/templates/platform/)
   - `-2-ts-operator.yaml`, `-1-cert-manager.yaml`, `-1-cloudnative-pg.yaml`, `-1-longhorn.yaml`
   - `00-external-secrets.yaml`, `00-velero.yaml`
-  - `01-vault.yaml`, `02-valkey.yaml`, `03-monitoring.yaml`, `03-trivy-operator.yaml`
+  - `01-vault.yaml`, `02-valkey.yaml`, `03-kepler.yaml`, `03-monitoring.yaml`, `03-trivy-operator.yaml`
+  - `04-rancher.yaml`
 - User apps: [`gitops/templates/apps/`](../gitops/templates/apps/) — `03-homepage.yaml`, `05-immich.yaml`, `06-nextcloud.yaml`
 - Helm chart: [`gitops/Chart.yaml`](../gitops/Chart.yaml)
 - Configuration: [`gitops/values.yaml`](../gitops/values.yaml) (prod) and [`gitops/values-dev.yaml`](../gitops/values-dev.yaml) (dev)
@@ -254,7 +233,7 @@ Includes:
 
 ### Key Files
 
-- Chart: [`platform/monitoring/Chart.yaml`](../platform/monitoring/Chart.yaml) — dependencies: `loki:7.3.0`, `kube-prometheus-stack:92.11.0`, `alloy:1.14.0`
+- Chart: [`platform/monitoring/Chart.yaml`](../platform/monitoring/Chart.yaml) — dependencies: `loki`, `kube-prometheus-stack`, `alloy` (versions pinned in `Chart.yaml`)
 - Values: [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml) — Loki SingleBinary + S3 (RustFS), Grafana Loki datasource (`X-Scope-OrgID: fake`), Alloy `discovery.kubernetes`/`loki.source.kubernetes`/`loki.write` pipeline
 - Templates: [`platform/monitoring/templates/`](../platform/monitoring/templates/)
   - Prometheus config: `prometheus-configmap.yaml`
@@ -281,7 +260,7 @@ Includes:
 2. **Disk Assignment** — Each node has a `longhorn-disk` directory
 3. **Replication** — Longhorn creates replicas across nodes (`defaultReplicaCount: 1` on this single-node lab)
 4. **PVC Binding** — Applications claim storage via `PersistentVolumeClaim`
-5. **Wave -1 Deployment** — Longhorn is deployed before the data layer so storage is ready
+5. **Storage first** — Longhorn is deployed before the data layer so storage is ready
 
 **CSI Readiness Gate:**
 ```yaml
@@ -327,7 +306,7 @@ loki:
 
 ### Key Files
 
-- Longhorn deployment: [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) (wave -1, CSI-gated)
+- Longhorn deployment: [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) (CSI-gated)
 - ADR: [ADR-005: Longhorn Back to GitOps](./adrs/005-longhorn-back-to-gitops.md)
 
 ---
@@ -343,7 +322,7 @@ loki:
 1. **Validates prerequisites** — Cluster running, ArgoCD installed, kubeconfig accessible
 2. **Deploys root App-of-Apps** — Single `kubectl apply` of the root ArgoCD application
 3. **Applies encrypted secrets** — SOPS + age via `bootstrap/init-sops.sh` (ADR-017: Vault is paused, not deleted; the Vault init/auth path runs only when re-enabled)
-4. **Waits for readiness** — Wave gates: cert-manager/Longhorn/velero healthy before the next wave (`sync-only` leaves need only `Synced`)
+4. **Waits for readiness** — Health gates: cert-manager/Longhorn/velero healthy before later apps sync (`sync-only` leaves need only `Synced`)
 5. **Status report** — Shows which apps are deploying and health status
 
 **Idempotency:**

@@ -22,8 +22,8 @@ Before creating secrets, ensure the KV v2 secrets engine is enabled at path `sec
 
 | Key | Description | Source |
 |-----|-------------|--------|
-| `client_id` | Tailscale OAuth client ID (`tag:cicd`) | local env `TS_OAUTH_CLIENT_ID` |
-| `client_secret` | Tailscale OAuth client secret | local env `TS_OAUTH_SECRET` (alias `TS_OAUTH_CLIENT_SECRET` also accepted in bootstrap) |
+| `client_id` | Tailscale OAuth client ID | local env `K8S_TS_OAUTH_CLIENT_ID` |
+| `client_secret` | Tailscale OAuth client secret | local env `K8S_TS_OAUTH_SECRET` (alias `K8S_TS_OAUTH_CLIENT_SECRET` also accepted in bootstrap) |
 
 **How it is created:**
 
@@ -37,7 +37,7 @@ The secret is **not** stored in Vault (`secret/tailscale/auth` is no longer used
 
 **Operator consumption:**
 
-`platform/ts-operator` (chart `1.104.1`, wave `-2` `healthy`) references it via:
+`platform/ts-operator` (healthy gate) references it via:
 
 ```yaml
 tailscale-operator:
@@ -53,7 +53,7 @@ The `tailscale-operator` `Deployment` reads `client_id`/`client_secret` from tha
 
 **Why not Vault/ESO:**
 
-`ClusterSecretStore vault-tailscale`, `Job vault-config-tailscale` (`ChangeMeSecret` placeholder), and `ExternalSecret operator-oauth-key` were deleted in ADR-010. The source of truth moved to the local `.env` (no GitHub secret consumed by CI) to remove Vault UI clickops, to let wave `-2` operator gate every later wave without Vault being in the critical path, and to make `git revert` the rollback.
+`ClusterSecretStore vault-tailscale`, `Job vault-config-tailscale` (`ChangeMeSecret` placeholder), and `ExternalSecret operator-oauth-key` were deleted in ADR-010. The source of truth moved to the local `.env` (no GitHub secret consumed by CI) to remove Vault UI clickops, to let the operator gate every later sync without Vault being in the critical path, and to make `git revert` the rollback.
 
 Verification after bootstrap/sync:
 
@@ -61,7 +61,7 @@ Verification after bootstrap/sync:
 kubectl -n tailscale get secret operator-oauth -o jsonpath='{.data.client_id}' | base64 -d; echo
 kubectl -n tailscale get secret operator-oauth -o jsonpath='{.data.client_secret}' | base64 -d | wc -c
 kubectl -n tailscale get pods -l app.kubernetes.io/name=tailscale-operator
-argocd app get ts-operator  # should be Healthy/Synced at wave -2
+argocd app get ts-operator  # should be Healthy/Synced
 ```
 
 ## Other Secrets

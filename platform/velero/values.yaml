@@ -154,7 +154,7 @@ velero:
     features: ""
 
     # Repository maintenance Jobs GC — native Velero knob (verified against the
-    # vendored subchart velero 12.2.1: values `configuration.repositoryMaintenanceJob`
+    # vendored subchart velero: values `configuration.repositoryMaintenanceJob`
     # + template repo-maintenance-configmap.yaml + `--repo-maintenance-job-configmap`
     # server arg in deployment.yaml). The upstream default happens to be 3 too —
     # pinned here so a subchart bump cannot silently lift the cap. Velero prunes
@@ -231,7 +231,7 @@ velero:
       # timezone (UTC) = 13:00 America/Bogota, the centre of the fixed-panel
       # output peak, BEFORE the 15:30 shadow cutoff.
       # Cron-TZ pitfall (whoever touches this next): the vendored
-      # velero Schedule CRD (12.2.1) does NOT declare spec.timeZone — a
+      # velero Schedule CRD does NOT declare spec.timeZone — a
       # structural schema, so unknown fields are pruned — and the subchart
       # template renders no timeZone either, so the ONLY lever is the cron
       # expression interpreted in the velero server pod's local timezone.

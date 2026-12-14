@@ -20,7 +20,7 @@ A personal homelab that runs real services on a single mini PC — zero-trust ac
 1. [What this proves I can do](#what-this-proves-i-can-do) — the skill-to-evidence map.
 2. [`docs/skills-demonstrated.md`](./docs/skills-demonstrated.md) — the long version, with links to the code and decisions behind each claim.
 3. [`docs/features-deep-dive.md`](./docs/features-deep-dive.md) — how the platform actually works.
-4. [`docs/adrs/`](./docs/adrs/) — 27 decision records, including the ones where I chose *not* to ship something (Vault paused, single-node tradeoff).
+4. [`docs/adrs/`](./docs/adrs/) — decision records, including the ones where I chose *not* to ship something (Vault paused, single-node tradeoff).
 5. [`docs/cluster-recovery.md`](./docs/cluster-recovery.md) — the restore runbook, including what went wrong in the immich pilot.
 
 ## In 30 seconds
@@ -57,7 +57,7 @@ graph TD
     ROOT --> STORAGE[Longhorn + Velero + RustFS S3]
     ROOT --> SECRETS[SOPS + age - default<br/>Vault - frozen, paused]
     ROOT --> OBS[Monitoring<br/>Prometheus + Grafana + Loki + Alloy]
-    ROOT --> RANCHER[Rancher<br/>local cluster mgmt, wave 4]
+    ROOT --> RANCHER[Rancher<br/>local cluster mgmt]
     ROOT --> DATA[CloudNativePG + Valkey<br/>Immich + Nextcloud]
 ```
 
@@ -101,11 +101,11 @@ Everything below runs on that one box. Node failure is total downtime — the pr
 | Orchestration | Kubernetes 1.27+ (this lab: k3s v1.36.5 on AlmaLinux 10.2), ArgoCD 2.8+ pre-installed | Ready |
 | Secrets | SOPS + age (default) · Vault v1.15+ (frozen, disabled by default) | Deployed / Paused |
 | Networking | Cilium 1.20.1 eBPF, Tailscale Operator, cert-manager | Deployed |
-| Storage | Longhorn chart 1.13.0 (1 replica), RustFS S3 external (`loki`, `velero-homelab` buckets) | Deployed |
+| Storage | Longhorn (1 replica), RustFS S3 external (`loki`, `velero-homelab` buckets) | Deployed |
 | Data | CloudNativePG, Valkey shared cache | Deployed |
 | Apps | Homepage, Immich, Nextcloud | Deployed |
 | Observability | Prometheus + Grafana + Loki + Alloy DaemonSet, Trivy Operator, Kepler energy exporter (RAPL watts, ADR-025) | Deployed |
-| Backups | Velero 1.18.2 — daily full (solar-window aligned, 18:00 UTC = 13:00 COT, ADR-025), manual restore verified | Backup OK · formal drill → v2.0 |
+| Backups | Velero — daily full (solar-window aligned, 18:00 UTC = 13:00 COT, ADR-025), manual restore verified | Backup OK · formal drill → v2.0 |
 
 ## Run it
 
@@ -144,7 +144,7 @@ gitops-platform/
 │                    #   longhorn, velero, valkey, trivy-operator, kepler,
 │                    #   s3-bucket-lib, rancher
 ├── apps/            # homepage, immich, nextcloud
-├── docs/            # guides + adrs/ (27 decisions and counting)
+├── docs/            # guides + adrs/ (decision records)
 ├── odd/tasks/       # feature specs and decision logs
 ├── .devcontainer/   # Podman devcontainer for AI agents (least privilege)
 ├── .github/workflows/ # ci.yaml (lint/validate) + security.yaml (Trivy) — CI never touches the cluster; deploys are ArgoCD pull
