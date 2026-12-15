@@ -87,6 +87,35 @@ Everyday recipes:
 
 omp's model config is **not** in the repo. It lives at `/home/vscode/.omp/agent/config.yml` on the `gitops-omp` named volume — drop it in once, or just run `omp` and complete its setup wizard (provider sign-in, `/model`). `post-create.sh` warns if the config is missing. It persists across recreates (`just dev-recreate` keeps the volumes). Provider credentials do not come from the repo `.env` (it is not injected into the container): complete the wizard sign-in (credentials are stored on the `gitops-omp` volume) or put API keys in `config.yml` on the same volume.
 
+## opencode and gentle-ai
+
+opencode (the second coding agent) stores its sessions and provider keys on the
+`gitops-opencode` named volume (`~/.local/share/opencode`), and its configuration
+(`opencode.json`, agents, skills, commands) on `gitops-opencode-config`
+(`~/.config/opencode`). Both survive recreates like every other named volume.
+
+gentle-ai configures opencode at container creation (`post-create.sh`): on a fresh
+`~/.gentle-ai` (volume `gitops-gentle`) it runs
+`gentle-ai install --agent opencode --preset ecosystem-only --persona custom`; on
+an existing state it runs `gentle-ai sync --agent opencode` (idempotent, refreshes
+managed assets when the image upgrades). The preset ships engram + skills +
+context7 + GGA + default skills; the persona is unmanaged (`custom`) and the
+`permissions` guardrails component is opt-in, not in the preset. RDD is ON by
+default — change it later via the `gentle-ai` TUI or `gentle-ai review`.
+gentle-ai uses the image-pinned engram binary (`GENTLE_AI_ENGRAM_BIN`) instead of
+downloading its own, and `GENTLE_AI_NO_SELF_UPDATE=1` keeps the pinned binary.
+A failed configuration warns instead of aborting container creation.
+
+omp and opencode are not version-pinned: `postStartCommand` runs
+`.devcontainer/scripts/agent-update.sh`, which updates both to the latest release
+on every container start (`omp update` applies delta patches, `opencode upgrade`
+re-runs the installer). Both skip when already current, and a failure warns
+instead of aborting the start — the image is rebuilt rarely, so restarts alone
+keep the agents up to date. gentle-ai stays pinned (`v5.3.0`, sha256-verified).
+
+omp is unchanged by gentle-ai: its engram MCP registration (below) stays, and
+gentle-ai manages only opencode here.
+
 ## Memory (engram)
 
 The engram memory binary is prebuilt at `/home/vscode/.local/bin/engram` (built in a throwaway Dockerfile stage). `post-create.sh` registers it for omp as a **user-scope MCP server** in `~/.omp/agent/mcp.json` (gitops-omp volume) — idempotently, never clobbering an existing entry. The registration uses engram's documented agent-agnostic `engram mcp` stdio route with the `--tools=agent` profile (no omp-specific plugin exists). The memory DB lives at `~/.engram` on the `gitops-engram` volume, so memory persists across recreates. Inside omp the tools appear as `mcp__engram_*`; verify with `/mcp list`.
@@ -100,7 +129,9 @@ The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfi
 - python3 with uv and a virtualenv at `/opt/venv`
 - shellcheck, jq/yq, ripgrep
 - fish and starship (gruvbox-rainbow preset)
-- omp (oh-my-pi) — coding agent, at `/home/vscode/.local/bin/omp` (pinned in `.devcontainer/Dockerfile`)
+- omp (oh-my-pi) — coding agent, at `/home/vscode/.local/bin/omp`, latest release, self-updating on every container start via `scripts/agent-update.sh` (postStartCommand)
+- opencode — coding agent, at `~/.opencode/bin/opencode` via the official installer (latest release, `--no-modify-path`), on PATH via image ENV + `devcontainer.json` remoteEnv; self-updating on every container start via `scripts/agent-update.sh` (postStartCommand)
+- gentle-ai `v5.3.0` — agent config manager, at `/usr/local/bin/gentle-ai` (pinned, sha256-verified tarball)
 - engram prebuilt at `/home/vscode/.local/bin/engram`
 
 Deliberately absent: the Tailscale client, any container-engine socket, a host Go toolchain, trivy, and `just` (a host-side convenience only).
@@ -132,7 +163,8 @@ Both kubeconfigs are mounted read-only, so `kubectl config use-context` cannot p
 
 ## Plugins
 
-`post-create.sh` installs the `pi-freeflow` plugin at user scope (on the `gitops-omp` volume): a thin provider extension (model list + relay proxy) that supplies the `freeflow/*` model roles referenced by `modelRoles` in omp config. The install is idempotent — skipped when already present — and a failed install warns instead of aborting container creation.
+`post-create.sh` installs the `opencode-pi` plugin (`omp plugin install npm:opencode-pi`) at user scope (on the `gitops-omp` volume): it bridges OpenCode CLI free models into Pi/omp without an OpenCode login, replacing the retired `pi-freeflow` provider extension (model list + relay proxy, `freeflow/*` model roles). The install is idempotent — skipped when already present — and a failed install warns instead of aborting container creation.
+
 
 ## Agent permissions (omp)
 

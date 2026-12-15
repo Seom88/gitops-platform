@@ -15,7 +15,10 @@ sudo chown -R vscode:vscode \
 # Named volumes mount root-owned, so re-own the dotdirs that live on them.
 sudo chown -R vscode:vscode /home/vscode/.engram \
     /home/vscode/.codegraph \
-    /home/vscode/.omp
+    /home/vscode/.omp \
+    /home/vscode/.gentle-ai \
+    /home/vscode/.config/opencode \
+    /home/vscode/.local/share/opencode
 
 echo "📦 Install omp config..."
 # omp config lives in the gitops-omp volume (~/.omp/agent/config.yml) — drop your
@@ -65,18 +68,47 @@ else
     echo "   Registered engram in $MCP_JSON (user scope, gitops-omp volume)."
 fi
 
-echo "🔌 Install omp plugin pi-freeflow..."
-# pi-freeflow is a thin provider extension (model list + relay proxy) that
-# supplies the freeflow/* model roles referenced by modelRoles in omp config.
+echo "🔌 Install omp plugin opencode-pi..."
+# opencode-pi bridges OpenCode CLI free models into Pi/omp without an OpenCode
+# login (npm, v1.6.0); it replaces pi-freeflow (model list + relay proxy that
+# supplied the freeflow/* model roles). modelRoles in omp config may need the
+# OpenCode model ids instead — adjust ~/.omp/agent/config.yml on the volume.
 # User scope lands in ~/.omp (gitops-omp volume) -> persists across recreates.
 # Idempotent; a failed install warns instead of aborting creation.
-if omp plugin list --json 2>/dev/null | jq -e '.npm[]? | select(.name == "pi-freeflow")' >/dev/null 2>&1; then
-    echo "   pi-freeflow already installed — skipping."
+if omp plugin list --json 2>/dev/null | jq -e '.npm[]? | select(.name == "npm:opencode-pi" or .name == "opencode-pi")' >/dev/null 2>&1; then
+    echo "   opencode-pi already installed — skipping."
 else
-    if omp plugin install pi-freeflow; then
-        echo "   pi-freeflow installed (user scope, gitops-omp volume)."
+    if omp plugin install npm:opencode-pi; then
+        echo "   opencode-pi installed (user scope, gitops-omp volume)."
     else
-        echo "⚠️  omp plugin install pi-freeflow failed — install it manually inside the container." >&2
+        echo "⚠️  omp plugin install npm:opencode-pi failed — install it manually inside the container." >&2
+    fi
+fi
+
+echo "🤖 Configure gentle-ai for opencode..."
+# gentle-ai (Gentleman-Programming) configures opencode: engram memory (the
+# SAME ~/.engram DB omp uses, gitops-engram volume), ODD guidance, curated
+# skills, and the context7 MCP server. GENTLE_AI_ENGRAM_BIN points it at the
+# image-pinned engram binary — no brew/download/go. State lives in
+# ~/.gentle-ai (gitops-gentle volume); managed opencode config in
+# ~/.config/opencode (gitops-opencode-config volume). Fresh volume -> install;
+# existing state -> sync (idempotent refresh of the managed assets to the
+# image's binary version). Idempotent; a failed configure warns instead of
+# aborting creation (warn-not-abort pattern).
+
+export GENTLE_AI_ENGRAM_BIN="$HOME/.local/bin/engram"
+export GENTLE_AI_NO_SELF_UPDATE=1
+if [ ! -f "$HOME/.gentle-ai/state.json" ]; then
+    if gentle-ai install --agent opencode --preset ecosystem-only --persona custom; then
+        echo "   gentle-ai configured for opencode (gitops-gentle + gitops-opencode-config volumes)."
+    else
+        echo "⚠️  gentle-ai install failed — run 'gentle-ai install --agent opencode --preset ecosystem-only --persona custom' manually inside the container." >&2
+    fi
+else
+    if gentle-ai sync --agent opencode; then
+        echo "   gentle-ai assets refreshed for opencode."
+    else
+        echo "⚠️  gentle-ai sync failed — run 'gentle-ai sync --agent opencode' manually inside the container." >&2
     fi
 fi
 

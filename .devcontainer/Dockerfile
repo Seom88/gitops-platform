@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM mcr.microsoft.com/devcontainers/base:debian13@sha256:41ff7ce12ec45f2704f27a6e091831186ad922ec8112e6339425bfefdf5a70f9
 
 LABEL org.opencontainers.image.title="secured-gitops-tailscale-homelab devcontainer"
-LABEL org.opencontainers.image.description="Podman devcontainer with the omp coding agent, kubectl pointed at the tailnet API server; no tailscale client, no host toolchain, no inherited credentials."
+LABEL org.opencontainers.image.description="Podman devcontainer with the omp and opencode coding agents configured via gentle-ai, kubectl pointed at the tailnet API server; no tailscale client, no host toolchain, no inherited credentials."
 LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/Seom88/secured-gitops-tailscale-homelab"
 
@@ -28,12 +28,14 @@ ARG JUST_VERSION=1.59.0
 ARG JUST_SHA256=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
 ARG K9S_VERSION=v0.51.0
 ARG K9S_SHA256=c3752ad51a5a4015a113819c4eeb6e55a4d0e4b8e652494797532f6fc8161dd7
-ARG OMP_VERSION=v19.5.1
+ARG GENTLE_AI_VERSION=v5.3.0
+ARG GENTLE_AI_SHA256=d17f34087857b7108f5aec027a25f6e663956a111f22a0cdf243d8d4b68a2c5b
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Image contents: AI-agent support (the omp coding agent, engram memory
-# binary, codegraph) plus the operator toolchain (kubectl, helm, velero, k9s,
+# Image contents: AI-agent support (the omp and opencode coding agents,
+# gentle-ai agent configuration, engram memory binary, codegraph) plus the
+# operator toolchain (kubectl, helm, velero, k9s,
 # just), node/pnpm, python3 + uv + a venv, and shellcheck for the native
 # pre-commit hook. Deliberately absent: no tailscale client, no
 # container-engine socket, no Go toolchain (engram is built in a throwaway
@@ -112,6 +114,9 @@ RUN install -d -m 700 -o vscode -g vscode /run/user/1000 \
         /home/vscode/.engram \
         /home/vscode/.codegraph \
         /home/vscode/.omp \
+        /home/vscode/.gentle-ai \
+        /home/vscode/.config/opencode \
+        /home/vscode/.local/share/opencode \
         /home/vscode/.ssh-known-hosts
 
 # Prebuilt engram; the omp MCP entry in ~/.omp/agent/mcp.json points at this absolute path.
@@ -156,6 +161,19 @@ RUN set -eu \
     && rm -rf /tmp/just* \
     && just --version
 
+# gentle-ai (Gentleman-Programming): configures AI coding agents — engram
+# memory, ODD guidance, curated skills, MCP servers. Pinned tarball,
+# sha256-verified against the release checksums.txt (k9s/just pattern).
+# The agent configuration itself runs in post-create.sh (it needs the
+# opencode binary and the vscode user's home).
+RUN set -eu \
+    && curl -fsSLo /tmp/gentle-ai.tar.gz "https://github.com/Gentleman-Programming/gentle-ai/releases/download/${GENTLE_AI_VERSION}/gentle-ai_${GENTLE_AI_VERSION#v}_linux_amd64.tar.gz" \
+    && echo "${GENTLE_AI_SHA256}  /tmp/gentle-ai.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/gentle-ai.tar.gz -C /tmp gentle-ai \
+    && install -m 0755 /tmp/gentle-ai /usr/local/bin/gentle-ai \
+    && rm -rf /tmp/gentle-ai* \
+    && gentle-ai version
+
 # python
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
 ENV PYTHONPYCACHEPREFIX=/home/vscode/.cache/pycache
@@ -181,7 +199,7 @@ RUN --mount=type=cache,target=/home/vscode/.cache/pip,uid=1000,gid=1000 \
 # nodejs
 ENV FNM_DIR=/home/vscode/.local/share/fnm \
     PNPM_HOME=/home/vscode/.local/share/pnpm
-ENV PATH="${FNM_DIR}:${FNM_DIR}/aliases/default/bin:${PNPM_HOME}/bin:${PNPM_HOME}:/home/vscode/.local/bin:${PATH}"
+ENV PATH="${FNM_DIR}:${FNM_DIR}/aliases/default/bin:${PNPM_HOME}/bin:${PNPM_HOME}:/home/vscode/.local/bin:/home/vscode/.opencode/bin:${PATH}"
 
 # The fnm installer itself is not version-pinned; the node version it installs is.
 RUN curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "${FNM_DIR}" --skip-shell \
@@ -203,11 +221,24 @@ RUN --mount=type=cache,target=/home/vscode/.local/share/pnpm/store,uid=1000,gid=
     set -eu \
     && pnpm add -g @colbymchenry/codegraph@1.6.2
 
-# omp (oh-my-pi) coding agent: official standalone installer, release-pinned,
-# SHA-256-verified downloads (https://omp.sh/docs/install). The installer
-# script itself is not version-pinned — same precedent as the fnm installer.
+# omp (oh-my-pi) coding agent: official standalone installer with
+# SHA-256-verified downloads (https://omp.sh/docs/install). Not version-
+# pinned: the build takes the latest release and scripts/agent-update.sh
+# (postStartCommand) updates it on every container start — the image is
+# rebuilt rarely. The installer script itself is not version-pinned either —
+# same precedent as the fnm installer.
 RUN set -eu \
-    && curl -fsSL https://omp.sh/install | sh -s -- --binary --ref "${OMP_VERSION}" \
+    && curl -fsSL https://omp.sh/install | sh -s -- --binary \
     && omp --version \
     && mkdir -p ~/.config/fish/completions \
     && omp completions fish > ~/.config/fish/completions/omp.fish
+
+# opencode coding agent: official installer, not version-pinned (the installer
+# script itself is not pinned either — same precedent as the fnm/omp
+# installers): the build takes the latest release and
+# scripts/agent-update.sh (postStartCommand) updates it on every container
+# start. Installs to ~/.opencode/bin, which the ENV PATH above already
+# covers; --no-modify-path leaves the image shell config untouched. The
+# installer picks the AVX2 or baseline build from the build host's CPU flags.
+RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path \
+    && "$HOME/.opencode/bin/opencode" --version
