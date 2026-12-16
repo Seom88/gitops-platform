@@ -14,8 +14,8 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Hardcoded k8s Job/CronJob images + app values image lines",
-      "managerFilePatterns": ["/^platform\\/.*\\/templates\\/.*\\.yaml$/", "/^apps\\/.*\\/templates\\/.*\\.yaml$/", "/^apps\\/.*\\/values.*\\.yaml$/", "/^platform\\/.*\\/values.*\\.yaml$/"],
+      "description": "Hardcoded k8s Job/CronJob images in templates ONLY. values.yaml plain-string images (homepage, valkey, velero-plugin are the only ones) belong to the built-in helm-values manager: when both managers extracted the same line (seen in the dependency dashboard as duplicate regex+helm-values deps), branch updates conflicted and those deps silently never got a branch (homepage v2.8.0->v2.10.0 detected but never proposed). Inline maps were already helm-values-only; this removes the same double-extraction for plain strings.",
+      "managerFilePatterns": ["/^platform\\/.*\\/templates\\/.*\\.yaml$/", "/^apps\\/.*\\/templates\\/.*\\.yaml$/"],
       "matchStrings": ["image:\\s*['\"]?(?<depName>[^:'\"\\s]+):(?<currentValue>[^@'\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?['\"]?"],
       "datasourceTemplate": "docker"
     },
@@ -85,12 +85,12 @@
       "pinDigests": true
     },
     {
-      "description": "Images/charts without digest support - tags only (helmv3 OCI group, charts cannot pin digests)",
+      "description": "Immich CHART updates disabled by maintainer decision (2026-12-16): chart version bumps are handled manually. This replaces the old pinDigests:false here, which never actually disabled updates (charts can't pin digests anyway) — the 0.12.1->0.13.4 chart update kept being detected. Only the helmv3 chart dep is disabled; the immich app images in values.yaml still update via helm-values.",
       "matchManagers": ["helmv3"],
-      "pinDigests": false,
       "matchPackageNames": [
         "/immich/"
-      ]
+      ],
+      "enabled": false
     },
     {
       "description": "kubectl - pin digest on the jobs that reference it (grouping now comes from the single non-major group below)",
