@@ -64,15 +64,18 @@ for chart in apps/*/ platform/*/; do
   esac
 
   out_file="$tmpdir/render-out.yaml"
+  err_file="$tmpdir/render.err"
   : > "$out_file"
+  : > "$err_file"
 
   # --skip-schema-validation: immich vendors a bjw-s values schema with an
   # external $ref that Helm cannot resolve offline.
   # The default render must succeed AND be non-empty — output used to be
   # discarded, so a chart quietly rendering to nothing passed green.
   if ! helm template "$(basename "$chart")" "$chart" \
-      --skip-schema-validation "${extra[@]}" > "$out_file" 2>/dev/null || [ ! -s "$out_file" ]; then
+      --skip-schema-validation "${extra[@]}" > "$out_file" 2>"$err_file" || [ ! -s "$out_file" ]; then
     echo "❌ ${chart}: helm template failed or rendered empty"
+    head -5 "$err_file" | sed 's/^/    /' || true
     failed=1
     continue
   fi
@@ -83,8 +86,9 @@ for chart in apps/*/ platform/*/; do
   if [ -f "${chart}values-dev.yaml" ]; then
     if ! helm template "$(basename "$chart")" "$chart" \
         --skip-schema-validation -f "${chart}values.yaml" -f "${chart}values-dev.yaml" \
-        "${extra[@]}" > "$out_file" 2>/dev/null || [ ! -s "$out_file" ]; then
+        "${extra[@]}" > "$out_file" 2>"$err_file" || [ ! -s "$out_file" ]; then
       echo "❌ ${chart}: helm template with values-dev.yaml failed or rendered empty"
+      head -5 "$err_file" | sed 's/^/    /' || true
       failed=1
       continue
     fi
@@ -97,8 +101,9 @@ for chart in apps/*/ platform/*/; do
   if compgen -G "${chart}templates/cilium-networkpolic*.yaml" >/dev/null; then
     if ! helm template "$(basename "$chart")" "$chart" \
         --skip-schema-validation --set ciliumNetworkPolicy.enabled=false \
-        "${extra[@]}" > "$out_file" 2>/dev/null; then
+        "${extra[@]}" > "$out_file" 2>"$err_file"; then
       echo "❌ ${chart}: helm template (ciliumNetworkPolicy.enabled=false) failed"
+      head -5 "$err_file" | sed 's/^/    /' || true
       failed=1
       continue
     fi

@@ -73,6 +73,7 @@ records="$tmpdir/records.usv"
 #   app chart render_namespace schema_validation values_csv
 #   db_required db_namespace db_deployment db_command db_mechanism
 #   probe_present probe_namespace probe_deployment probe_command fail_fields_csv
+#   contains_csv
 if ! python3 - "$contracts_dir" > "$records" <<'PY'
 import glob, os, sys
 try:
@@ -82,7 +83,7 @@ except ImportError:
     sys.exit(1)
 
 TOP = {"app", "chart", "values", "render", "database_upgrade", "runtime_probe"}
-RENDER = {"namespace", "schema_validation"}
+RENDER = {"namespace", "schema_validation", "contains"}
 DB = {"required_on_image_bump", "mechanism", "namespace", "deployment", "command"}
 PROBE = {"namespace", "deployment", "command", "fail_when_true"}
 
@@ -132,6 +133,12 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
     if not isinstance(schema, bool):
         errors += bad(path, f"render.schema_validation must be true/false, got {schema!r}")
         schema = True
+    contains = render.get("contains", [])
+    if not isinstance(contains, list) or not all(
+        isinstance(c, str) and c != "" and "\x1f" not in c and "," not in c for c in contains
+    ):
+        errors += bad(path, f"render.contains must be a list of non-empty substrings without commas, got {contains!r}")
+        contains = []
     db = data.get("database_upgrade") or {}
     if not isinstance(db, dict) or any(k not in DB for k in db):
         errors += bad(path, f"database_upgrade keys allowed: {sorted(DB)}")
@@ -179,7 +186,8 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
         return "true" if v else "false"
     print("\x1f".join([app, chart, rns, b(schema), ",".join(values),
                      b(db_req), db_ns, db_dep, db_cmd, db_mech,
-                     p_present, p_ns, p_dep, p_cmd, ",".join(p_fields)]))
+                     p_present, p_ns, p_dep, p_cmd, ",".join(p_fields),
+                     ",".join(contains)]))
 sys.exit(1 if errors else 0)
 PY
 then
@@ -220,7 +228,7 @@ split_csv() {
 # --- Phase 1: structural validation (both modes) --------------------------
 failed=0
 checked=0
-while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
+while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields contains_csv; do
   checked=$((checked + 1))
   if [ ! -f "$repo_root/$chart/Chart.yaml" ]; then
     err "$app: chart path '$chart' has no Chart.yaml (fix 'chart:' in tests/contracts/$app.yaml)"
@@ -270,7 +278,7 @@ test "$failed" = "0" || exit 1
 if [ "$mode" = "runtime" ]; then
   command -v kubectl >/dev/null 2>&1 || { err "check-app-contracts --runtime: kubectl not found (required for live probes)"; exit 1; }
   probes=0
-  while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
+  while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields contains_csv; do
     [ "$p_present" = "true" ] || continue
     probes=$((probes + 1))
     read -ra pargs <<< "$p_cmd"
@@ -324,7 +332,7 @@ cd "$tmpdir"
 source "./scripts/helm-repos.sh"
 helm_repos_ensure
 
-while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields; do
+while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields contains_csv; do
   chart_dir="$tmpdir/$chart"
   if grep -q '^dependencies:' "$chart_dir/Chart.yaml" && [ ! -f "$chart_dir/Chart.lock" ]; then
     err "$app: $chart declares dependencies but has no Chart.lock (run helm dependency update and commit it)"
@@ -352,6 +360,17 @@ while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_n
     failed=1
     continue
   fi
+  # render.contains: rendered-output substrings the contract pins (image
+  # ref, ingress host, service port...). A clean render alone would pass
+  # with any of those silently dropped or typo'd.
+  split_csv "$contains_csv"
+  for needle in "${CSV_PARTS[@]:-}"; do
+    [ -n "$needle" ] || continue
+    case "$rendered" in
+      *"$needle"*) ;;
+      *) err "$app: rendered output is missing expected substring: $needle"; failed=1 ;;
+    esac
+  done
   echo "✅ $app: clean render OK ($chart)"
 done < "$records"
 

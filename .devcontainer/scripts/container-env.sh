@@ -75,7 +75,13 @@ strip_quotes() {
 # Last occurrence wins, matching how a shell sourcing the file would behave.
 extract_key() {
     local key="$1"
-    strip_quotes "$(sed -n "s/^${key}=//p" "${ENV_FILE}" | tail -n 1)"
+    local raw
+    raw="$(sed -n "s/^${key}=//p" "${ENV_FILE}" | tail -n 1)"
+    # CRLF-edited .env: drop the trailing CR BEFORE unquoting, otherwise a
+    # quoted value keeps its closing quote (CR sat after it) and the CR
+    # itself leaks into the forwarded value.
+    raw="${raw%$'\r'}"
+    strip_quotes "$raw"
 }
 
 name=""

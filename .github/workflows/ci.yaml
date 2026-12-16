@@ -40,7 +40,10 @@ jobs:
         run: |
           pydir="$(mktemp -d)/py"
           python3 -m venv "$pydir"
-          "$pydir/bin/pip" install --quiet pyyaml yamllint
+          # Pinned: CHECK_YAML_STRICT=1 turns a missing tool into a hard
+          # failure, so an unpinned upstream release must not be able to
+          # turn this gate red (or silently change its verdict) on its own.
+          "$pydir/bin/pip" install --quiet "pyyaml==6.0.5" "yamllint==1.38.0"
           echo "$pydir/bin" >> "$GITHUB_PATH"
 
       - name: Secret scan (detect-secrets, baseline-gated)

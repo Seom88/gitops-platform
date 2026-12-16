@@ -31,6 +31,8 @@ env_file="$scratch/.env"
 
 fail() { echo "❌ container-env contract: $1" >&2; exit 1; }
 run() { bash "$script" >/dev/null; }
+# GNU stat on Linux, BSD stat fallback (macOS local runs).
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # --- Case 1: full fake .env (every .env.example key + decoys) -----------------
 cat > "$env_file" <<'EOF'
@@ -76,19 +78,19 @@ for line in \
     "SOPS_AGE_KEY_FILE=/tmp/age.txt" \
     "OPENROUTER_API_KEY=sk-or-fake" \
     "LLAMA_CPP_BASE_URL=http://host.containers.internal:8080/v1"; do
-    grep -qx "$line" "$out" || fail "missing or wrong line: $line"
+    grep -Fxq "$line" "$out" || fail "missing or wrong line: $line"
 done
 
 if grep -qE 'DEVCONTAINER_|CUSTOM_UNKNOWN_KEY|decoy|prod-admin|100\.64\.9\.9|99h|first-key-should-lose' "$out"; then
     fail "host-only, unknown or decoy value leaked into container-env"
 fi
 
-[ "$(stat -c %a "$out")" = 600 ] || fail "fresh output mode is not 600"
+[ "$(file_mode "$out")" = 600 ] || fail "fresh output mode is not 600"
 
 # Rerun over a pre-existing looser file tightens it back to 600.
 chmod 644 "$out"
 run
-[ "$(stat -c %a "$out")" = 600 ] || fail "rerun did not tighten pre-existing output to 600"
+[ "$(file_mode "$out")" = 600 ] || fail "rerun did not tighten pre-existing output to 600"
 
 # --- Case 2: empty forwarded values are omitted, git identity always written -
 cat > "$env_file" <<'EOF'
@@ -105,7 +107,24 @@ run
 rm "$env_file"
 run
 [ "$(wc -l < "$out")" = 2 ] || fail "missing .env must still produce the 2 git identity lines"
-grep -qx 'GIT_USER_NAME=' "$out" || fail "missing .env must write empty GIT_USER_NAME"
-grep -qx 'GIT_USER_EMAIL=' "$out" || fail "missing .env must write empty GIT_USER_EMAIL"
+grep -Fxq 'GIT_USER_NAME=' "$out" || fail "missing .env must write empty GIT_USER_NAME"
+grep -Fxq 'GIT_USER_EMAIL=' "$out" || fail "missing .env must write empty GIT_USER_EMAIL"
+
+# --- Case 4: boundary parsing — CRLF endings, '=' inside values, single quotes -
+# A .env edited on Windows must not smuggle a \r into forwarded values, a
+# value may legitimately contain '=' (tokens/URLs), and single-quoted
+# values unquote like double-quoted ones.
+printf '%s\r\n' \
+    'GIT_USER_NAME=crlf-tester' \
+    "AWS_SECRET_ACCESS_KEY='single-quoted-secret'" \  # pragma: allowlist secret
+    'S3_ENDPOINT=https://s3.example.ts.net/path?token=a=b=c' \
+    > "$env_file"
+run
+grep -Fxq 'GIT_USER_NAME=crlf-tester' "$out" || fail "CRLF: git name must be forwarded without CR (got: $(cat "$out"))"
+grep -Fxq "AWS_SECRET_ACCESS_KEY=single-quoted-secret" "$out" || fail "single-quoted value must be unquoted"
+grep -Fxq 'S3_ENDPOINT=https://s3.example.ts.net/path?token=a=b=c' "$out" || fail "value containing '=' must be forwarded intact"
+if grep -q $'\r' "$out"; then
+    fail "no CR may leak into the generated container-env"
+fi
 
 echo "✅ container-env contract: allowlist, exclusions, parsing and permissions all hold"
