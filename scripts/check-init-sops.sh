@@ -25,7 +25,7 @@ cd "$(dirname "$0")/.."
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/init-sops-check.XXXXXX")"
 planted="apps/homepage/templates/stub-planted.enc.yaml"
 cleanup() { rm -f "$planted"; rm -rf "$scratch"; }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 stubbin="$scratch/bin"
 mkdir -p "$stubbin"
 log="$scratch/calls.log"
@@ -58,6 +58,13 @@ EOS
 chmod +x "$stubbin/aws" "$stubbin/sops" "$stubbin/kubectl"
 
 fail() { echo "❌ init-sops contract: $1" >&2; exit 1; }
+
+# A planted file left by a SIGKILLed run would abort the real secrets-apply
+# via the templates guard — refuse to start over it instead of deleting or
+# silently adopting a file this run did not plant.
+if [ -e "$planted" ]; then
+  fail "stale planted file $planted from an interrupted run — remove it and retry"
+fi
 
 full_env=(
   "S3_ENDPOINT=https://s3.stub.invalid"
@@ -127,6 +134,14 @@ grep -q "^kubectl create namespace velero$" "$log" \
   || fail "missing velero namespace must be created before its secret applies"
 grep -q "^kubectl create namespace stubns$" "$log" \
   || fail "missing namespaces from decrypted manifests must be created"
+# Order, not just presence: velero is applied first, so its namespace must
+# exist before the first apply (an apply-before-create regression would
+# strand the BSL secret on a bare cluster).
+ns_line="$(grep -n '^kubectl create namespace velero$' "$log" | head -1 | cut -d: -f1)"
+first_apply="$(grep -n '^kubectl apply -f ' "$log" | head -1 | cut -d: -f1)"
+if [ -z "$ns_line" ] || [ -z "$first_apply" ] || [ "$ns_line" -ge "$first_apply" ]; then
+  fail "velero namespace must be created before the first kubectl apply (ns@$ns_line apply@$first_apply)"
+fi
 [ ! -e "$age_key" ] || fail "age key file must be shredded/removed when the script exits"
 
 echo "✅ init-sops contract: env guards fail closed, templates guard ordering, velero-first apply pinned"

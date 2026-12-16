@@ -71,9 +71,8 @@ fi
 
 grep -q "could not render platform/velero/ — skipping" "$scratch/run.log" \
   || fail "unrenderable velero must be skipped with a warning, not abort the run"
-if grep -q "helm template velero platform/velero/" "$helm_log" && ! grep -q -- "--set s3.tailnetFqdn=s3-validate.invalid" "$helm_log"; then
-  fail "velero/ts-operator renders must pass --set s3.tailnetFqdn=s3-validate.invalid"
-fi
+grep -q "helm template velero platform/velero/ --set s3.tailnetFqdn=s3-validate.invalid" "$helm_log" \
+  || fail "velero render must pass --set s3.tailnetFqdn=s3-validate.invalid (without it the real render fails and velero images silently leave the scan feed)"
 grep -q "helm template ts-operator platform/ts-operator/ --set s3.tailnetFqdn=s3-validate.invalid" "$helm_log" \
   || fail "ts-operator render must pass --set s3.tailnetFqdn=s3-validate.invalid"
 

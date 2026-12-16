@@ -68,6 +68,14 @@ run_case placeholder-id; expect_skip placeholder-id
 run_extra=(K8S_TS_OAUTH_CLIENT_ID= K8S_TS_OAUTH_SECRET=real-shaped)
 run_case id-empty; expect_skip id-empty
 
+# --- Case 3b: placeholder secret (guard must be independent per variable) -----
+run_extra=(K8S_TS_OAUTH_CLIENT_ID=tsid-stub K8S_TS_OAUTH_SECRET="...")
+run_case placeholder-secret; expect_skip placeholder-secret
+
+# --- Case 3c: empty secret ------------------------------------------------------
+run_extra=(K8S_TS_OAUTH_CLIENT_ID=tsid-stub K8S_TS_OAUTH_SECRET=)
+run_case secret-empty; expect_skip secret-empty
+
 # --- Case 4: valid credentials, namespace absent, primary restart works -------
 run_extra=(K8S_TS_OAUTH_CLIENT_ID=tsid-stub K8S_TS_OAUTH_SECRET=tssecret-stub STUB_NS_EXISTS=0 STUB_ROLLOUT_PRIMARY_FAILS=0)
 run_case valid; grep -q "Secret tailscale/operator-oauth ready" "$scratch/valid.log" \
