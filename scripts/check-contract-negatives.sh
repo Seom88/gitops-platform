@@ -66,4 +66,9 @@ reset_contracts
 sed -i.bak 's|chart: apps/homepage|chart: "apps/my chart"|' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
 expect_reject chart-token "chart must be a non-empty repo-relative path without spaces/commas"
 
-echo "✅ contract-negatives: baseline passes, 5 malformed-contract classes rejected with their messages"
+# --- Case 6: image_from_values key missing from every values file ------------
+reset_contracts
+sed -i.bak 's/image_from_values: image/image_from_values: no_such_key/' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
+expect_reject image-from-values-missing "render.image_from_values key 'no_such_key' not found"
+
+echo "✅ contract-negatives: baseline passes, 6 malformed-contract classes rejected with their messages"
