@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives + renovate-extraction)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -348,6 +348,7 @@ validate:
     @just validate-contract-negatives
     @just validate-dev-kubeconfig
     @just validate-render-negatives
+    @just validate-renovate-extraction
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -425,6 +426,10 @@ validate-dev-kubeconfig:
 # Render-validator negatives: mutated renders must be rejected — mirrors CI validate job
 validate-render-negatives:
     ./scripts/check-render-validator-negatives.sh
+
+# Renovate extraction overlap: regex managers must not double-extract values files — mirrors CI validate job
+validate-renovate-extraction:
+    ./scripts/check-renovate-extraction.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:
