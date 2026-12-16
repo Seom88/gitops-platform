@@ -48,6 +48,19 @@ if ! contract_files="$(find "$contracts_dir" -maxdepth 1 -name '*.yaml' -print 2
 fi
 [ -n "$contract_files" ] || { err "check-app-contracts: no contract files found under $contracts_dir (add tests/contracts/<app>.yaml)"; exit 1; }
 
+# Coverage guard: every app chart must be under contract. A new apps/<x>/
+# without tests/contracts/<x>.yaml fails here instead of silently riding
+# the bare render-matrix pass (which discards output and skips schema).
+missing_contracts=""
+for chart_yaml in apps/*/Chart.yaml; do
+  app_name="$(basename "$(dirname "$chart_yaml")")"
+  [ -f "tests/contracts/${app_name}.yaml" ] || missing_contracts="${missing_contracts} ${app_name}"
+done
+if [ -n "$missing_contracts" ]; then
+  echo "❌ check-app-contracts: app chart(s) without a contract:${missing_contracts} (add tests/contracts/<app>.yaml)" >&2
+  exit 1
+fi
+
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 records="$tmpdir/records.usv"

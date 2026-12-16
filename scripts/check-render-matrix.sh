@@ -63,15 +63,53 @@ for chart in apps/*/ platform/*/; do
     platform/velero/|platform/ts-operator/) extra=(--set s3.tailnetFqdn=s3-validate.invalid) ;;
   esac
 
+  out_file="$tmpdir/render-out.yaml"
+  : > "$out_file"
+
   # --skip-schema-validation: immich vendors a bjw-s values schema with an
   # external $ref that Helm cannot resolve offline.
-  if helm template "$(basename "$chart")" "$chart" \
-      --skip-schema-validation "${extra[@]}" >/dev/null; then
-    echo "✅ ${chart}"
-  else
-    echo "❌ ${chart}: helm template failed"
+  # The default render must succeed AND be non-empty — output used to be
+  # discarded, so a chart quietly rendering to nothing passed green.
+  if ! helm template "$(basename "$chart")" "$chart" \
+      --skip-schema-validation "${extra[@]}" > "$out_file" 2>/dev/null || [ ! -s "$out_file" ]; then
+    echo "❌ ${chart}: helm template failed or rendered empty"
     failed=1
+    continue
   fi
+
+  # values-dev overlay render where the chart ships one: dev syncs these
+  # values (ArgoCD values-dev), but until now only the gitops chart's dev
+  # values were ever rendered in CI.
+  if [ -f "${chart}values-dev.yaml" ]; then
+    if ! helm template "$(basename "$chart")" "$chart" \
+        --skip-schema-validation -f "${chart}values.yaml" -f "${chart}values-dev.yaml" \
+        "${extra[@]}" > "$out_file" 2>/dev/null || [ ! -s "$out_file" ]; then
+      echo "❌ ${chart}: helm template with values-dev.yaml failed or rendered empty"
+      failed=1
+      continue
+    fi
+  fi
+
+  # Gate-leak guard: charts shipping CiliumNetworkPolicies must render ZERO
+  # of them with ciliumNetworkPolicy.enabled=false. The hand-written
+  # policies (monitoring grafana-database, ts-operator proxy-egress) are
+  # gated by the same flag, so a leak here means a policy escaped the gate.
+  if compgen -G "${chart}templates/cilium-networkpolic*.yaml" >/dev/null; then
+    if ! helm template "$(basename "$chart")" "$chart" \
+        --skip-schema-validation --set ciliumNetworkPolicy.enabled=false \
+        "${extra[@]}" > "$out_file" 2>/dev/null; then
+      echo "❌ ${chart}: helm template (ciliumNetworkPolicy.enabled=false) failed"
+      failed=1
+      continue
+    fi
+    if grep -q '^kind: CiliumNetworkPolicy' "$out_file"; then
+      echo "❌ ${chart}: CiliumNetworkPolicy rendered with ciliumNetworkPolicy.enabled=false (gate leak)"
+      failed=1
+      continue
+    fi
+  fi
+
+  echo "✅ ${chart}"
 done
 
 # Fail vacuously-passed runs: zero charts matched (wrong dir, renamed dirs).

@@ -1,0 +1,13 @@
+# Homepage per-app contract — see tests/contracts/README.md for the schema.
+# Render class only: clean render (with values-schema validation) from a
+# pristine checkout with freshly built dependencies. Homepage is
+# first-party templates only (no upstream subchart); this contract pins
+# its ConfigMap/Deployment/Ingress wiring, which the bare render-matrix
+# pass renders without assertions. No database_upgrade guard: stateless.
+app: homepage
+chart: apps/homepage
+values:
+  - apps/homepage/values.yaml
+render:
+  namespace: homepage
+  schema_validation: true
