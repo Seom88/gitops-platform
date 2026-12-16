@@ -107,3 +107,12 @@ jobs:
 
       - name: CI / justfile / docs parity
         run: ./scripts/check-validate-parity.sh
+
+      - name: Image discovery contract (stubbed helm)
+        run: ./scripts/check-discover-images.sh
+
+      - name: Tailscale Secret contract (stubbed kubectl)
+        run: ./scripts/check-tailscale-secret.sh
+
+      - name: init-sops guards + ordering (stubbed aws/sops/kubectl)
+        run: ./scripts/check-init-sops.sh

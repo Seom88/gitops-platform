@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -342,6 +342,9 @@ validate:
     @just validate-container-env
     @just validate-sops
     @just validate-parity
+    @just validate-discover-images
+    @just validate-tailscale-secret
+    @just validate-init-sops
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -395,6 +398,18 @@ validate-sops:
 # CI / justfile / docs parity for the validate set — mirrors CI validate job
 validate-parity:
     ./scripts/check-validate-parity.sh
+
+# Image-discovery contract (stubbed helm; fail-closed pinned set) — mirrors CI validate job
+validate-discover-images:
+    ./scripts/check-discover-images.sh
+
+# Tailscale Secret guard/fallback contract (stubbed kubectl) — mirrors CI validate job
+validate-tailscale-secret:
+    ./scripts/check-tailscale-secret.sh
+
+# init-sops env guards, templates guard and velero-first ordering (stubbed aws/sops/kubectl) — mirrors CI validate job
+validate-init-sops:
+    ./scripts/check-init-sops.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:

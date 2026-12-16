@@ -125,9 +125,12 @@ jobs:
 | `devcontainer env` | `scripts/check-container-env.sh` — selective `.env` forwarding allowlist contract (ADR-026): exact key set, host-only `DEVCONTAINER_*`/unknown exclusions, missing-`.env` behavior, mode 600 |
 | `sops placement` | `scripts/check-sops.sh` — every `*.enc.yaml` matches a `.sops.yaml` creation_rule and lives under `<chart>/sops/` (never `templates/`); single age recipient across rules |
 | `validate parity` | `scripts/check-validate-parity.sh` — CI validate scripts == `just validate` aggregate == the sub-recipe list in this doc; every documented `just <recipe>` name exists in the justfile |
+| `image discovery` | `scripts/check-discover-images.sh` — stubbed-helm contract for the Trivy feed: usage guard, `image:`/`imageName:` extraction, skip-on-render-failure, fail-closed pinned set (repo-authored digest pins only) |
+| `tailscale secret` | `scripts/check-tailscale-secret.sh` — stubbed-kubectl contract: missing/placeholder credentials skip with zero cluster calls; valid credentials apply `operator-oauth` and restart with the primary→fallback deployment logic |
+| `init-sops` | `scripts/check-init-sops.sh` — stubbed aws/sops/kubectl contract: env guards fail closed before any call, `templates/` placement aborts before decrypt, velero-first ordering + namespace ensure + age-key cleanup |
 | `yamllint` | `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (preinstalled on the runner; templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
-Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`.
+Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`, `just validate-discover-images`, `just validate-tailscale-secret`, `just validate-init-sops`.
 
 ### `security.yaml` — Security jobs (Trivy scans, no cluster)
 
@@ -168,7 +171,7 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
 | Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
 | App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
-| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity) | `justfile` |
+| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops) | `justfile` |
 | Hardened inputs | `helm lint` strict, `null` guards in bootstrap, CSI wait gate before Vault | [Getting Started](./getting-started.md), `bootstrap/init-gitops.sh` |
 
 ## Justfile
