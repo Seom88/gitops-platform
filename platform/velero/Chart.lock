@@ -1,12 +1,12 @@
 dependencies:
 - name: velero
   repository: https://vmware-tanzu.github.io/helm-charts
-  version: 12.2.5
+  version: 12.2.6
 - name: s3-bucket-lib
   repository: file://../s3-bucket-lib
   version: 0.1.0
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:b7d67029bbde657cfe3a5cb386cab6578650b0f82ce27b7b26f4f4fecbf40848
-generated: "2026-12-13T01:35:16.624429304Z"
+digest: sha256:615c6a696a9e4ed5298294328bfbe1ac6d1b840e0106c40174a727d06117303e
+generated: "2026-12-16T05:41:58.743101647Z"
