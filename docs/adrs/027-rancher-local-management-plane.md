@@ -1,12 +1,12 @@
 # ADR-027: Rancher as Local Management Plane for the One-Node k3s Cluster
 
-**Status:** Accepted · **Date:** 2026-11-05 · **Deciders:** Seom88 · **Related:** [ADR-005](005-longhorn-back-to-gitops.md), [ADR-014](014-cilium-cni-and-identity-networkpolicies.md), [ADR-018](018-tailscale-per-app-ingress.md), [ADR-019](019-single-node-bare-metal-migration.md), [ADR-022](022-nextcloud-on-kubernetes.md)
+**Status:** Accepted · **Date:** 2026-11-05 · **Deciders:** Seom88 · **Related:** [ADR-005](005-longhorn-back-to-gitops.md), [ADR-014](014-cilium-cni-and-identity-networkpolicies.md), [ADR-018](018-per-app-tailscale-ingress.md), [ADR-019](019-single-node-bare-metal-migration.md), [ADR-022](022-nextcloud-on-kubernetes.md)
 
 > **Outcome:** a dedicated Rancher server (wave 4, namespace `cattle-system`, single replica, Tailscale-fronted) becomes the visual/RBAC/catalog management surface for the one existing k3s cluster. **ArgoCD remains the only deployment engine**; Rancher manages nothing it is not explicitly given a downstream identity for.
 
 ## Context
 
-The cluster is one homelab node ([ADR-019](019-single-node-bare-metal-migration.md), single-node k3s on a ThinkCentre). It already carries an observability/control plane entirely in this repo via the App-of-Apps pattern ([ADR-005](005-longhorn-back-to-gitops.md)) and exposes apps through per-app Tailscale Ingresses ([ADR-018](018-tailscale-per-app-ingress.md)). The motivation for adding Rancher here is practical, not enterprise-scale:
+The cluster is one homelab node ([ADR-019](019-single-node-bare-metal-migration.md), single-node k3s on a ThinkCentre). It already carries an observability/control plane entirely in this repo via the App-of-Apps pattern ([ADR-005](005-longhorn-back-to-gitops.md)) and exposes apps through per-app Tailscale Ingresses ([ADR-018](018-per-app-tailscale-ingress.md)). The motivation for adding Rancher here is practical, not enterprise-scale:
 
 - A browser-based surface for cluster health, Helm catalog/secret review, alerts, and RBAC without relying only on `kubectl` + `k9s`.
 - A UI for Fleet/system-upgrade and local-cluster lifecycle management (with strict scope: local cluster only).
@@ -16,7 +16,7 @@ Constraints, deliberately inherited rather than renegotiated:
 
 - **One node, warm restart headroom ~24 Gi free of pod-requested headroom**; Rancher is sized (500m/1Gi request, 4Gi limit) to leave everything else alone.
 - **Immutable-GitOps deploy path.** ArgoCD pulls from git; CI never talks to the cluster. That stays true.
-- **TLS at the edge.** The Tailscale operator terminates HTTPS on the tailnet worker proxies; the Rancher Ingress itself is a plain HTTP backend ([ADR-018](018-tailscale-per-app-ingress.md)).
+- **TLS at the edge.** The Tailscale operator terminates HTTPS on the tailnet worker proxies; the Rancher Ingress itself is a plain HTTP backend ([ADR-018](018-per-app-tailscale-ingress.md)).
 - **Network policy discipline.** Every first-party namespace in this repo ships a gated `CiliumNetworkPolicy` ([ADR-014](014-cilium-cni-and-identity-networkpolicies.md)) — with one documented exception below.
 
 ## Decision

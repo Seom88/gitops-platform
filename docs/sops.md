@@ -11,14 +11,19 @@ See [ADR-017](adrs/017-vault-paused-sops-default.md) for why SOPS is the default
    runs `sops decrypt | kubectl apply` for every `<chart>/sops/*.enc.yaml`, then shreds the key file.
 3. Entry points: `just secrets-apply` (local — the only one; CI holds no cluster credentials and applies nothing).
 
-> **Order: GitOps first, SOPS second.** `init-sops.sh` applies Secrets into
-> existing namespaces but never creates them — on a bare cluster run
-> `./bootstrap/init-gitops.sh prod` (and let ArgoCD sync) before applying
-> secrets, or the apply fails with "namespace not found".
+> **Order: SOPS runs first inside `just init-prod`.** `init-sops.sh` extracts
+> each Secret's `metadata.namespace` and creates missing namespaces before
+> applying, so it also works on a bare cluster with no ArgoCD sync yet (the
+> Velero Secret lands first, since everything else may need it).
+> `just init-prod` therefore runs `just secrets-apply` **before**
+> `./bootstrap/init-gitops.sh prod` — GitOps-first is only required for
+> workloads that consume these Secrets at sync time, which ArgoCD's normal
+> retry/backoff covers once the Secrets exist.
 
 ## Prerequisites
 
-- `sops` and `age` binaries installed.
+- `sops`, `age`, `aws`, and `kubectl` binaries installed (`init-sops.sh` fails fast naming any missing one).
+- Environment set (normally from `.env`): `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (the RustFS key used to fetch the age key), and `SOPS_AGE_KEY_FILE` (where the fetched key is written, mode 600).
 - The age private key available locally (never committed). `bootstrap/init-sops.sh` restores it from RustFS when you run `just secrets-apply`, then shreds it.
 - `.sops.yaml` at the repo root with a `creation_rules` entry whose `path_regex` matches
   `platform/*/sops/*.enc.yaml` (and `apps/*/sops/*.enc.yaml` if you add app charts).

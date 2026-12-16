@@ -104,6 +104,6 @@ This repo ships a `.pre-commit-config.yaml` with fast local checks. Enable it on
 - `inline-image-convention` (local hook) — fails fast on split `repository:` + `tag:` blocks in staged `values*.yaml`; use inline `image: "repo:tag@sha256:…"` so Renovate Manager 1 keeps tracking the ref. Same check runs in CI as `just validate-images`.
 - `check-yaml` / `check-json` (`pre-commit-hooks`) — syntax check staged YAML/JSON files, replacing the old custom sanity loops.
 - `yamllint` (`-c .yamllint.yaml`) — style lint for staged YAML.
-- `shellcheck` (binary download, no system dependency) — lint staged shell scripts.
+- `shellcheck` — lint staged shell scripts. Uses a system `shellcheck` when installed (install via `apt install shellcheck` / `brew install shellcheck`); when absent the hook warns and soft-skips locally, while CI installs it and fails on findings (`SCRIPTS_STRICT=1`).
 
 Helm templates (`(platform|apps|gitops)/*/templates/`, `platform/longhorn/charts/`) are excluded from `check-yaml`/`yamllint` — they contain Go sprig (`{{ }}`), which is not valid YAML; `helm lint` owns them. Hook revs are bumped automatically by Renovate's `pre-commit` manager.

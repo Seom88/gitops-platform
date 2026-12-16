@@ -52,7 +52,7 @@ dev-down:
     fi
     podman stop $ids
 
-# Delete the container (volumes survive; `just up` recreates it).
+# Delete the container (volumes survive; `just dev-up` recreates it).
 dev-clean:
     #!/usr/bin/env bash
     set -euo pipefail

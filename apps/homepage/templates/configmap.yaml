@@ -74,10 +74,10 @@ data:
             href: https://nextcloud{{ .Values.myDomain }}/
             description: Files, calendar, contacts and office sync
     - Infrastructure:
-        - AlmaLinux:
-            icon: si-almalinux
+        - Debian:
+            icon: si-debian
             href: https://aleph.lonk-mirfak.ts.net/
-            description: Bare-metal node aleph, AlmaLinux 10.
+            description: Bare-metal node aleph, Debian.
   widgets.yaml: |
     - kubernetes:
         cluster:

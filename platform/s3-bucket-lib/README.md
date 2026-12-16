@@ -31,6 +31,13 @@ mounts its own Secret elsewhere and passes `credFile` explicitly.
 
 ## Use from monitoring
 
+> **Historical example (Dec 2026):** Loki no longer stores data in S3 — it moved
+> to filesystem storage on its Longhorn PVC on 2026-10-26 (ADR-024 amendment),
+> so the `loki` bucket below is abandoned and monitoring's vendored
+> `s3-bucket-lib` dependency is currently unused legacy. The worked example is
+> kept as the pattern reference for future S3 consumers; the live consumer
+> today is Velero (`platform/velero`, bucket `velero-homelab`).
+
 1. Add the local dependency in `platform/monitoring/Chart.yaml`:
 
 ```yaml

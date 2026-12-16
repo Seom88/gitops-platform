@@ -141,3 +141,11 @@ The 2026-10-10 amendment above was written without the operator's full context, 
 ### Why this matters beyond the record
 
 This correction was triggered by the solar-energy programme ([ADR-025](025-solar-energy-aware-operations.md)): the cluster is powered by a 200W panel + 768Wh battery and must fit a daily energy budget, so host topology, virtualisation overhead, and disk types are no longer trivia — they are the inputs to every future sizing and power decision. [ADR-019](019-single-node-bare-metal-migration.md)'s "evidence-driven, never thrift" clause now has the measurement layer it always demanded (Kepler, wave 3).
+
+---
+
+## Amendment 2026-12-16: Host OS Migration AlmaLinux → Debian
+
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Seom88 · **Amends:** host OS records only · **Related:** [ADR-015](015-lean-cpu-sizing-homelab-vs-datacenter.md)
+
+The `aleph` host was migrated from AlmaLinux 10.2 to Debian. Provisioning lives in the separate Ansible repository (not this GitOps repo); the migration completed successfully there. The dated snapshots above (2026-10-10/2026-10-18) are left untouched as the record of their time — this amendment supersedes only their OS rows: wherever they say "AlmaLinux 10.2", read "Debian". The decision itself and the corrected single-machine topology (one physical host, TrueNAS VM guest on `aleph`, single-node k3s) are OS-independent and unchanged. Living documents (`README.md`, `docs/roadmap.md`, the Homepage node tile) were updated to match; nothing in this repository's code depended on RHEL-family specifics (no `dnf`/`firewalld`/SELinux/`/etc/os-release` assumptions), so no chart, script, or bootstrap change was required.

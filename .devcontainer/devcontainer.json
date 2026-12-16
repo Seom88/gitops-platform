@@ -39,8 +39,7 @@
   "runArgs": [
     "--add-host=host.docker.internal:host-gateway",
     "--add-host=host.containers.internal:host-gateway",
-    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env",
-    "--env-file=${localWorkspaceFolder}/.env"
+    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env"
   ],
   "features": {},
   "initializeCommand": "bash .devcontainer/scripts/dev-kubeconfig.sh && bash .devcontainer/scripts/container-env.sh",

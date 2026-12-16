@@ -107,7 +107,7 @@ jobs:
 | `secret scan` | `scripts/check-secrets.sh` — `detect-secrets` (pinned in the script) in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
 | `setup-helm` | `azure/setup-helm`, version from `HELM_VERSION` in the workflow |
 | `helm dependency build (gitops)` | `helm dependency build gitops` (no-op if no deps) |
-| `helm dependency build (platform charts)` | `helm repo add` longhorn/grafana/prometheus-community/tailscale/hashicorp + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
+| `helm dependency build (platform charts)` | `helm repo add` for every repo registered in `scripts/helm-repos.sh` + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
 | `lint gitops (prod)` | `helm lint gitops -f gitops/values.yaml` |
 | `lint gitops (dev)` | `helm lint gitops -f gitops/values-dev.yaml` |
 | `render gitops (prod) — empty check` | `helm template gitops gitops -f gitops/values.yaml > /tmp/gitops-prod.yaml` + `test -s` + `wc -l` + `grep -c '^---'` + `head -n 80` |
@@ -116,8 +116,8 @@ jobs:
 | `clean-checkout render matrix` | `scripts/check-render-matrix.sh ref:HEAD` — archives the committed tree to a temp dir (no gitignored `charts/`; immune to lock mutations from earlier CI steps), runs lock-exact `helm dependency build` (fails on `Chart.yaml`↔`Chart.lock` drift or a missing lockfile) and `helm template` for every `apps/*` + `platform/*` chart, so vendored-dependency-only passes fail here instead of in production |
 | `kepler policy` | `scripts/check-kepler-policy.sh` — asserts apiserver/kubelet/probe/scrape flows in the rendered kepler policies |
 | `policy pairs` | `scripts/check-policy-pairs.sh` — discovers every chart with `ciliumNetworkPolicy.ingress.scrape.enabled` and asserts its scrape ports are covered by monitoring's `clusterPorts` egress |
-| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — 24 scripts: 3 bootstrap (init-gitops, init-sops, bootstrap-vault) + `scripts/*.sh` + `.devcontainer/scripts/*.sh` |
-| `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`) |
+| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — every shell script: `bootstrap/*.sh`, `platform/vault/scripts/bootstrap-vault.sh`, `scripts/*.sh` + `.devcontainer/scripts/*.sh` |
+| `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`); soft-skips locally when PyYAML is not installed (CI installs it in a throwaway venv) |
 | `inline image convention` | `scripts/check-inline-images.sh` — fail on split `repository:` + `tag:` blocks in `values*.yaml` (invisible to Renovate Manager 1) |
 | `json sanity` | `python3 -m json.tool` over `**/*.json` skipping `charts/.git/node_modules`; warn if `renovate.json` missing |
 | `renovate config validation` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` (schema, option names, config migrations) |
@@ -155,8 +155,8 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Clean-checkout render | `scripts/check-render-matrix.sh` — every `apps/*` + `platform/*` chart rendered from a pristine tree (no vendored `charts/`, lock-exact `dependency build`; CI uses `ref:HEAD`) | `ci.yaml`, `just validate-render` |
 | Cilium policy pairs | Scrape ingress ports ⊆ monitoring `clusterPorts`, consumers auto-discovered from values | `ci.yaml`, `just validate-policy-pairs` |
 | Kepler policy completeness | apiserver 443/6443, kubelet 10250, probe + scrape ports present in the render | `ci.yaml`, `just validate-kepler` |
-| Helm dependencies | `helm dependency build/update gitops` + `platform/*/` (with `helm repo add` for 6 repos) | `ci.yaml`, `just validate-platform`, `just helm-deps` |
-| Shell lint | `scripts/shellcheck-check.sh` — 24 scripts (3 bootstrap incl. `init-sops.sh`, `scripts/*.sh`, `.devcontainer/scripts/*.sh`) | `ci.yaml`, `just validate-scripts` |
+| Helm dependencies | `helm dependency build/update gitops` + `platform/*/` (with `helm repo add` for every repo in `scripts/helm-repos.sh`) | `ci.yaml`, `just validate-platform`, `just helm-deps` |
+| Shell lint | `scripts/shellcheck-check.sh` — every shell script (`bootstrap/*.sh` incl. `init-sops.sh`, `scripts/*.sh`, `.devcontainer/scripts/*.sh`; soft-skips locally when shellcheck is absent, strict in CI) | `ci.yaml`, `just validate-scripts` |
 | YAML syntax | `PyYAML safe_load_all` (Helm templates skipped) + `.yamllint.yaml` | `ci.yaml`, `just validate-yaml` |
 | JSON syntax | `python3 -m json.tool` over `**/*.json` | `ci.yaml`, `just validate-json` |
 | Inline image convention | No split `repository:` blocks in `values*.yaml` (Renovate-manager-1 invisible) | `ci.yaml` (`validate-images`), `just validate-images`, pre-commit hook |
@@ -179,20 +179,20 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | `init-dev` | `./bootstrap/init-gitops.sh dev` — same with `gitops/values-dev.yaml` |
 | `init-dev-force` | `./bootstrap/init-gitops.sh dev --force` |
 | `vault-init` | `./platform/vault/scripts/bootstrap-vault.sh` — init + unseal only (per-service config via PostSync Jobs) |
-| `pf-argocd` | `kubectl port-forward svc/argocd-server -n argocd 8080:443` |
+| `pf-argocd` | `kubectl port-forward svc/argocd-server -n argocd 8080:80` |
 | `pf-vault` | `kubectl port-forward svc/vault -n vault 8200:8200` |
 | `pf-prometheus` | `kubectl port-forward svc/prometheus-kube-prometheus-prometheus -n monitoring 9090:9090` |
 | `pf-grafana` | `kubectl port-forward svc/prometheus-grafana -n monitoring 3000:80` |
 | `argocd-password` | `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | `vault-token` | Derive `vault-unseal-keys` secret name from pod label `app.kubernetes.io/instance` + `kubectl get secret ... -o jsonpath='{.data.root-token}' \| base64 -d` |
-| `status` | `kubectl get nodes -o wide` + `kubectl get pods -n argocd/vault/monitoring` |
+| `status-cluster` | `kubectl get nodes -o wide` + `kubectl get pods -n argocd/vault/monitoring` |
 | `validate` | Runs all local validations (`validate-gitops` + `validate-render` + `validate-platform` + `validate-secrets` + `validate-scripts` + `validate-images` + `validate-yaml` + `validate-json` + `validate-renovate` + `validate-kepler` + `validate-policy-pairs` + `validate-contracts`) — mirrors `ci.yaml` validate job; render before platform so lock mutations cannot mask drift |
 | `validate-gitops` | `helm dependency build` + `helm lint` prod/dev + `helm template` prod/dev empty check |
-| `validate-platform` | `helm repo add` (6 repos) + `helm dependency update/build` + `helm lint` per `platform/*/` |
+| `validate-platform` | `helm repo add` (every repo in `scripts/helm-repos.sh`) + `helm dependency update/build` + `helm lint` per `platform/*/` |
 | `validate-render` | Render every `apps/*` + `platform/*` chart from a pristine temp tree (no gitignored `charts/`); catches clean-checkout-only failures |
 | `validate-kepler` | Assert kepler apiserver/kubelet/probe/scrape flows in the rendered policies |
 | `validate-policy-pairs` | Auto-discover scrape consumers and assert their ports ⊆ monitoring `clusterPorts` |
-| `validate-scripts` | `shellcheck` over 24 scripts — 3 bootstrap (incl. `init-sops.sh`), `scripts/*.sh`, `.devcontainer/scripts/*.sh` (soft-fail if missing) |
+| `validate-scripts` | `shellcheck` over every shell script — `bootstrap/*.sh` (incl. `init-sops.sh`), `scripts/*.sh`, `.devcontainer/scripts/*.sh` (soft-skips if shellcheck is missing locally; strict in CI via `SCRIPTS_STRICT=1`) |
 | `validate-secrets` | `scripts/check-secrets.sh` — detect-secrets in a throwaway venv, baseline-gated |
 | `validate-renovate` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` |
 | `validate-contracts` | `scripts/check-app-contracts.sh` — clean render + upgrade guard per app contract |
@@ -214,12 +214,12 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 
 | Rule | Update types | Automerge |
 |------|--------------|-----------|
-| minor/patch — **all datasources** (docker images, helm charts, GitHub Actions, regex managers) | minor, patch | `true` after 3 days (grouped for Helm/Actions) |
+| minor/patch — **all datasources** (docker images, helm charts, GitHub Actions, regex managers) | minor, patch | `true` after 3 days (single grouped PR: `all non-major updates`) |
 | docker digest bumps on already-pinned refs (`tag@sha256:…` → new bits) | digest | `true` (`minimumReleaseAge: null`, since `timestamp-required` would stall them) |
 | Majors — everything | major | `false` (manual review, review the PR before merging) |
 | Postgres (`ghcr.io/cloudnative-pg/postgresql`) | any | `false` (every bump restarts the DB pods) |
-| Helm charts | minor/patch/major, grouped (`helm charts`) | automerge inherits the minor/patch rule — there are no per-chart automerge exclusions (vault/longhorn/cert-manager included) |
-| GitHub Actions | minor/patch/major, grouped | automerge inherits the minor/patch rule |
+| Helm charts | minor/patch/major | automerge inherits the minor/patch rule as part of the single `all non-major updates` group — there are no per-chart automerge exclusions (vault/longhorn/cert-manager included); majors still never automerge |
+| GitHub Actions | minor/patch/major | automerge inherits the minor/patch rule as part of the same single non-major group |
 
 Effects to be aware of: an automerged minor/patch helm chart deploys to prod via ArgoCD at merge time — `minimumReleaseAge: 3 days` is the only incubation. Digest bumps can merge without waiting (digest ≠ minor/patch, and no reliable `releaseTimestamp` exists). If a helm release burns you, pin the offender with one `packageRules` entry (`matchPackageNames` + `automerge: false`) or revert the commit.
 

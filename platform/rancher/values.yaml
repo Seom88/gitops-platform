@@ -61,7 +61,7 @@ tailscaleIngress:
     enabled: true
     hostname: rancher
 
-# Upstream subchart: rancher 2.15.3 (see Chart.yaml; Renovate groups helm charts).
+# Upstream subchart: rancher 2.16.0 (see Chart.yaml; Renovate groups helm charts).
 rancher:
   replicas: 1
   # External TLS at the tailnet ingress; must match the Tailscale device name.
