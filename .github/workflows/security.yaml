@@ -81,23 +81,11 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: echo "safe=${IMAGE//[:\/]/_}" >> "$GITHUB_OUTPUT"
 
-      - name: Trivy image scan (table, ${{ matrix.image }})
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ matrix.image }}
-          format: table
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: ${{ contains(fromJSON(needs.discover.outputs.pinned), matrix.image) && '1' || '0' }}
-          limit-severities-for-sarif: "true"
-        # All images are scanned and their findings are uploaded to SARIF.
-        # Advisory refs use exit 0 and continue-on-error; only exact refs in
-        # `pinned` use exit 1 and fail the step.
-        continue-on-error: ${{ !contains(fromJSON(needs.discover.outputs.pinned), matrix.image) }}
-
+      # Single scan per image (SARIF only): a former `table` scan re-ran the
+      # same image+DB match just for log readability, doubling scan minutes
+      # and duplicating every failure annotation. Findings live in code
+      # scanning via the SARIF upload below.
       - name: Trivy image scan (SARIF, ${{ matrix.image }})
-        if: always()
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.image }}
@@ -108,8 +96,9 @@ jobs:
           ignore-unfixed: true
           exit-code: ${{ contains(fromJSON(needs.discover.outputs.pinned), matrix.image) && '1' || '0' }}
           limit-severities-for-sarif: "true"
-        # Runs even when the table scan failed so SARIF remains available.
-        # Advisory findings do not create a failed step; only pinned refs use exit 1.
+        # The Upload SARIF step below uses `if: always()`, so the report is
+        # published even when a pinned ref fails this scan with exit 1.
+        # Advisory findings do not fail the step; only pinned refs use exit 1.
         continue-on-error: ${{ !contains(fromJSON(needs.discover.outputs.pinned), matrix.image) }}
 
       - name: Upload SARIF (${{ matrix.image }})
