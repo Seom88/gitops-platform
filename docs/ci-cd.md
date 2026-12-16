@@ -130,9 +130,10 @@ jobs:
 | `init-sops` | `scripts/check-init-sops.sh` — stubbed aws/sops/kubectl contract: env guards fail closed before any call, `templates/` placement aborts before decrypt, velero-first ordering + namespace ensure + age-key cleanup |
 | `contract negatives` | `scripts/check-contract-negatives.sh` — mutated contract copies (unknown key, app/stem mismatch, wrong types, comma needles, non-token paths) must be rejected with their messages, anchored by a green baseline via `CONTRACTS_DIR` |
 | `dev-kubeconfig guards` | `scripts/check-dev-kubeconfig.sh` — early security guards with `env -i` + scratch HOME (no cluster): refuses outside a git checkout and when the staging dir resolves inside the repo tree |
+| `render negatives` | `scripts/check-render-validator-negatives.sh` — mutated fixture renders (missing name/image, unrendered Helm syntax, selector typo, dangling Ingress defaultBackend/StatefulSet refs) must be rejected by `scripts/render-validate.py`; platform exemption + PrometheusRule `{{ }}` carve-out pinned as passes |
 | `yamllint` | `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (preinstalled on the runner; templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
-Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`, `just validate-discover-images`, `just validate-tailscale-secret`, `just validate-init-sops`, `just validate-contract-negatives`, `just validate-dev-kubeconfig`.
+Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`, `just validate-discover-images`, `just validate-tailscale-secret`, `just validate-init-sops`, `just validate-contract-negatives`, `just validate-dev-kubeconfig`, `just validate-render-negatives`.
 
 ### `security.yaml` — Security jobs (Trivy scans, no cluster)
 
@@ -173,7 +174,7 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
 | Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
 | App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
-| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig) | `justfile` |
+| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives) | `justfile` |
 | Hardened inputs | `helm lint` strict, `null` guards in bootstrap, CSI wait gate before Vault | [Getting Started](./getting-started.md), `bootstrap/init-gitops.sh` |
 
 ## Justfile

@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -347,6 +347,7 @@ validate:
     @just validate-init-sops
     @just validate-contract-negatives
     @just validate-dev-kubeconfig
+    @just validate-render-negatives
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -420,6 +421,10 @@ validate-contract-negatives:
 # dev-kubeconfig early security guards (env -i + scratch HOME, no cluster) — mirrors CI validate job
 validate-dev-kubeconfig:
     ./scripts/check-dev-kubeconfig.sh
+
+# Render-validator negatives: mutated renders must be rejected — mirrors CI validate job
+validate-render-negatives:
+    ./scripts/check-render-validator-negatives.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:

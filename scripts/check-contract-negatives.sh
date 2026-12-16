@@ -48,22 +48,22 @@ expect_reject unknown-key "unknown key 'bogus_key'"
 
 # --- Case 2: app field does not match the file stem ----------------------------
 reset_contracts
-sed -i 's/^app: homepage/app: nothome/' "$contracts/homepage.yaml"
+sed -i.bak 's/^app: homepage/app: nothome/' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
 expect_reject app-mismatch "app must be 'homepage'"
 
 # --- Case 3: schema_validation is a string, not a bool -------------------------
 reset_contracts
-sed -i 's/schema_validation: true/schema_validation: "yes"/' "$contracts/homepage.yaml"
+sed -i.bak 's/schema_validation: true/schema_validation: "yes"/' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
 expect_reject schema-type "render.schema_validation must be true/false"
 
 # --- Case 4: render.contains needle with a comma (CSV-breaking) ----------------
 reset_contracts
-sed -i 's/"port: 3000"/"port: 3000,3001"/' "$contracts/homepage.yaml"
+sed -i.bak 's/"port: 3000"/"port: 3000,3001"/' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
 expect_reject contains-comma "render.contains must be a list of non-empty substrings without commas"
 
 # --- Case 5: chart path is not a token (contains a space) ----------------------
 reset_contracts
-sed -i 's|chart: apps/homepage|chart: "apps/my chart"|' "$contracts/homepage.yaml"
+sed -i.bak 's|chart: apps/homepage|chart: "apps/my chart"|' "$contracts/homepage.yaml"; rm -f "$contracts/homepage.yaml.bak"
 expect_reject chart-token "chart must be a non-empty repo-relative path without spaces/commas"
 
 echo "✅ contract-negatives: baseline passes, 5 malformed-contract classes rejected with their messages"

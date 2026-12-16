@@ -45,6 +45,9 @@ command -v python3 >/dev/null 2>&1 || { err "check-app-contracts: python3 not fo
 # (scripts/check-contract-negatives.sh feeds mutated copies); CI and local
 # `just validate-contracts` always use the real tests/contracts/.
 contracts_dir="${CONTRACTS_DIR:-tests/contracts}"
+if [ -n "${CONTRACTS_DIR:-}" ]; then
+  echo "ℹ️  CONTRACTS_DIR override active — validating contracts in: $contracts_dir (not tests/contracts/)"
+fi
 if ! contract_files="$(find "$contracts_dir" -maxdepth 1 -name '*.yaml' -print 2>/dev/null | sort)"; then
   err "check-app-contracts: cannot read $contracts_dir"
   exit 1

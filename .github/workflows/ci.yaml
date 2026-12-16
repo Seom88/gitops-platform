@@ -125,3 +125,6 @@ jobs:
 
       - name: Dev-kubeconfig early guards (no cluster)
         run: ./scripts/check-dev-kubeconfig.sh
+
+      - name: Render-validator negatives (mutated renders must fail)
+        run: ./scripts/check-render-validator-negatives.sh
