@@ -30,13 +30,15 @@ ARG K9S_VERSION=v0.51.0
 ARG K9S_SHA256=c3752ad51a5a4015a113819c4eeb6e55a4d0e4b8e652494797532f6fc8161dd7
 ARG GENTLE_AI_VERSION=v5.3.0
 ARG GENTLE_AI_SHA256=d17f34087857b7108f5aec027a25f6e663956a111f22a0cdf243d8d4b68a2c5b
+ARG TRIVY_VERSION=v0.77.0
+ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 # Image contents: AI-agent support (the omp and opencode coding agents,
 # gentle-ai agent configuration, engram memory binary, codegraph) plus the
 # operator toolchain (kubectl, helm, velero, k9s,
-# just), node/pnpm, python3 + uv + a venv, and shellcheck for the native
+# just, trivy), node/pnpm, python3 + uv + a venv, and shellcheck for the native
 # pre-commit hook. Deliberately absent: no tailscale client, no
 # container-engine socket, no Go toolchain (engram is built in a throwaway
 # stage), and none of the host's toolchains are inherited.
@@ -173,6 +175,18 @@ RUN set -eu \
     && install -m 0755 /tmp/gentle-ai /usr/local/bin/gentle-ai \
     && rm -rf /tmp/gentle-ai* \
     && gentle-ai version
+
+# trivy (pinned tarball, checksum-verified against the release
+# checksums.txt; k9s/just/gentle-ai pattern). Static binary: `trivy image`
+# pulls layers from the registry directly, so local CVE triage
+# (.trivyignore re-checks, `just scan`) works with no container engine here.
+RUN set -eu \
+    && curl -fsSLo /tmp/trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz" \
+    && echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/trivy.tar.gz -C /tmp trivy \
+    && install -m 0755 /tmp/trivy /usr/local/bin/trivy \
+    && rm -f /tmp/trivy.tar.gz /tmp/trivy \
+    && trivy --version
 
 # python
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/

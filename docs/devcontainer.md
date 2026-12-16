@@ -124,7 +124,7 @@ The engram memory binary is prebuilt at `/home/vscode/.local/bin/engram` (built 
 
 The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfile`, `.dockerignore`), on `mcr.microsoft.com/devcontainers/base:debian13` pinned by digest. It ships:
 
-- git, curl, kubectl, helm, velero, k9s (versions pinned in `.devcontainer/Dockerfile`)
+- git, curl, kubectl, helm, velero, k9s, trivy (versions pinned in `.devcontainer/Dockerfile`; trivy is a static binary whose `image` scan pulls layers from the registry directly, so local CVE triage needs no container engine)
 - Node.js via fnm and pnpm (pinned in `.devcontainer/Dockerfile`)
 - python3 with uv and a virtualenv at `/opt/venv`
 - shellcheck, jq/yq, ripgrep
@@ -134,7 +134,7 @@ The image builds from the `.devcontainer/` context only (`.devcontainer/Dockerfi
 - gentle-ai `v5.3.0` — agent config manager, at `/usr/local/bin/gentle-ai` (pinned, sha256-verified tarball)
 - engram prebuilt at `/home/vscode/.local/bin/engram`
 
-`just` ships in the image (pinned in the `Dockerfile`), so the repo recipes run inside the container as well. Deliberately absent: the Tailscale client, any container-engine socket, a host Go toolchain, and trivy (CI-only).
+`just` ships in the image (pinned in the `Dockerfile`), so the repo recipes run inside the container as well. Deliberately absent: the Tailscale client, any container-engine socket, and a host Go toolchain.
 
 ## Shell and prompt
 
