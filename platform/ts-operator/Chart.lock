@@ -1,9 +1,9 @@
 dependencies:
 - name: tailscale-operator
   repository: https://pkgs.tailscale.com/helmcharts
-  version: 1.106.5
+  version: 1.106.6
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:7f44d7a856bc203511d8e99f18b201cfca7657fe3acfbf9fefc20279f77ede92
-generated: "2026-12-16T05:33:49.209845224Z"
+digest: sha256:6894f7310d9a5c54bceb133f5aa83a91c5d7a12d7ca12408e06eaaf12a50a6ce
+generated: "2026-12-16T05:41:49.31411977Z"

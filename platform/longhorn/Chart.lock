@@ -1,9 +1,9 @@
 dependencies:
 - name: longhorn
   repository: https://charts.longhorn.io
-  version: 1.13.0
+  version: 1.13.1
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:afd6cb2125436c0972eaba0cda0c20f3935d307fb4ba840f9978b7085c008ad9
-generated: "2026-12-13T01:35:20.123040319Z"
+digest: sha256:cb79a6adb6473da0a5cbbb0b4e7dec6074242356c8c81804e16efe4dfef7600c
+generated: "2026-12-16T05:41:25.453199859Z"
