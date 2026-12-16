@@ -119,3 +119,9 @@ jobs:
 
       - name: init-sops guards + ordering (stubbed aws/sops/kubectl)
         run: ./scripts/check-init-sops.sh
+
+      - name: Contract schema negatives (validator must reject)
+        run: ./scripts/check-contract-negatives.sh
+
+      - name: Dev-kubeconfig early guards (no cluster)
+        run: ./scripts/check-dev-kubeconfig.sh

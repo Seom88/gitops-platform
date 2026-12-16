@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -345,6 +345,8 @@ validate:
     @just validate-discover-images
     @just validate-tailscale-secret
     @just validate-init-sops
+    @just validate-contract-negatives
+    @just validate-dev-kubeconfig
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -410,6 +412,14 @@ validate-tailscale-secret:
 # init-sops env guards, templates guard and velero-first ordering (stubbed aws/sops/kubectl) — mirrors CI validate job
 validate-init-sops:
     ./scripts/check-init-sops.sh
+
+# Contract schema negatives: validator must reject malformed contracts — mirrors CI validate job
+validate-contract-negatives:
+    ./scripts/check-contract-negatives.sh
+
+# dev-kubeconfig early security guards (env -i + scratch HOME, no cluster) — mirrors CI validate job
+validate-dev-kubeconfig:
+    ./scripts/check-dev-kubeconfig.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:

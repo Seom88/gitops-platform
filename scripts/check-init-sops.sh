@@ -24,8 +24,16 @@ cd "$(dirname "$0")/.."
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/init-sops-check.XXXXXX")"
 planted="apps/homepage/templates/stub-planted.enc.yaml"
-cleanup() { rm -f "$planted"; rm -rf "$scratch"; }
-trap cleanup EXIT INT TERM
+planted_by_me=0
+cleanup() {
+  # Only remove the planted file when THIS run created it: the stale-file
+  # refusal below must never delete a file left by an interrupted run.
+  if [ "$planted_by_me" = "1" ]; then rm -f "$planted"; fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 stubbin="$scratch/bin"
 mkdir -p "$stubbin"
 log="$scratch/calls.log"
@@ -99,6 +107,7 @@ done
 # --- Case 2: *.enc.yaml under templates/ aborts before any decrypt -----------
 mkdir -p "$(dirname "$planted")"
 printf 'stub: planted\n' > "$planted"
+planted_by_me=1
 rc="$(run_init templates-guard)"
 [ "$rc" != "0" ] || fail "templates/ *.enc.yaml must abort the run"
 grep -q "there are \*.enc.yaml in templates/" "$scratch/templates-guard.log" \
@@ -108,6 +117,7 @@ if grep -q "^sops decrypt" "$log"; then
   fail "no decrypt may run once the templates guard fires"
 fi
 rm -f "$planted"
+planted_by_me=0
 
 # --- Case 3: happy path — velero first, namespace ensure, apply all, cleanup -
 rc="$(run_init happy)"

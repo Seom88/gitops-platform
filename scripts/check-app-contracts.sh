@@ -41,12 +41,15 @@ err() {
 
 command -v python3 >/dev/null 2>&1 || { err "check-app-contracts: python3 not found (required to parse tests/contracts/*.yaml)"; exit 1; }
 
-contracts_dir="tests/contracts"
+# CONTRACTS_DIR override exists for the negative-schema self-test
+# (scripts/check-contract-negatives.sh feeds mutated copies); CI and local
+# `just validate-contracts` always use the real tests/contracts/.
+contracts_dir="${CONTRACTS_DIR:-tests/contracts}"
 if ! contract_files="$(find "$contracts_dir" -maxdepth 1 -name '*.yaml' -print 2>/dev/null | sort)"; then
   err "check-app-contracts: cannot read $contracts_dir"
   exit 1
 fi
-[ -n "$contract_files" ] || { err "check-app-contracts: no contract files found under $contracts_dir (add tests/contracts/<app>.yaml)"; exit 1; }
+[ -n "$contract_files" ] || { err "check-app-contracts: no contract files found under $contracts_dir (add ${contracts_dir}/<app>.yaml)"; exit 1; }
 
 # Coverage guard: every app chart must be under contract. A new apps/<x>/
 # without tests/contracts/<x>.yaml fails here instead of silently riding
@@ -54,10 +57,10 @@ fi
 missing_contracts=""
 for chart_yaml in apps/*/Chart.yaml; do
   app_name="$(basename "$(dirname "$chart_yaml")")"
-  [ -f "tests/contracts/${app_name}.yaml" ] || missing_contracts="${missing_contracts} ${app_name}"
+  [ -f "${contracts_dir}/${app_name}.yaml" ] || missing_contracts="${missing_contracts} ${app_name}"
 done
 if [ -n "$missing_contracts" ]; then
-  echo "❌ check-app-contracts: app chart(s) without a contract:${missing_contracts} (add tests/contracts/<app>.yaml)" >&2
+  echo "❌ check-app-contracts: app chart(s) without a contract:${missing_contracts} (add ${contracts_dir}/<app>.yaml)" >&2
   exit 1
 fi
 
@@ -231,7 +234,7 @@ checked=0
 while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_ns db_dep db_cmd db_mech p_present p_ns p_dep p_cmd p_fields contains_csv; do
   checked=$((checked + 1))
   if [ ! -f "$repo_root/$chart/Chart.yaml" ]; then
-    err "$app: chart path '$chart' has no Chart.yaml (fix 'chart:' in tests/contracts/$app.yaml)"
+    err "$app: chart path '$chart' has no Chart.yaml (fix 'chart:' in $contracts_dir/$app.yaml)"
     failed=1
     continue
   fi
@@ -239,7 +242,7 @@ while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_n
   for v in "${CSV_PARTS[@]:-}"; do
     [ -n "$v" ] || continue
     if [ ! -f "$repo_root/$v" ]; then
-      err "$app: declared values file '$v' does not exist (fix 'values:' in tests/contracts/$app.yaml)"
+      err "$app: declared values file '$v' does not exist (fix 'values:' in $contracts_dir/$app.yaml)"
       failed=1
     fi
   done
@@ -261,7 +264,7 @@ while IFS="$(printf '\037')" read -r app chart rns schema values_csv db_req db_n
     elif has_upgrade_mechanism "$repo_root/$chart"; then
       echo "✅ $app: upgrade guard declared (chart upgrade hook)"
     else
-      err "$app: database_upgrade.required_on_image_bump is true but no upgrade path is declared — set database_upgrade.command + namespace + deployment in tests/contracts/$app.yaml (e.g. command: \"php occ upgrade\"), or add a pre/post-upgrade Helm hook that runs the upgrade in $chart (see tests/contracts/README.md)"
+      err "$app: database_upgrade.required_on_image_bump is true but no upgrade path is declared — set database_upgrade.command + namespace + deployment in $contracts_dir/$app.yaml (e.g. command: \"php occ upgrade\"), or add a pre/post-upgrade Helm hook that runs the upgrade in $chart (see tests/contracts/README.md)"
       failed=1
     fi
   else
@@ -297,7 +300,7 @@ if [ "$mode" = "runtime" ]; then
         if [ -n "$db_cmd" ] && [ -n "$db_ns" ] && [ -n "$db_dep" ]; then
           err "$app: upgrade pending ('$field: true') — run: kubectl -n $db_ns exec deployment/$db_dep -- $db_cmd"
         else
-          err "$app: upgrade pending ('$field: true') — run the upgrade command declared in tests/contracts/$app.yaml (database_upgrade.command)"
+          err "$app: upgrade pending ('$field: true') — run the upgrade command declared in $contracts_dir/$app.yaml (database_upgrade.command)"
         fi
         failed=1
       elif [ "$val" != "false" ]; then
