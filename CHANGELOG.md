@@ -32,6 +32,8 @@ This project has never been released. There is no version tag and no published b
 
 ### Added
 
+- **Devcontainer env allowlist contract test** — `scripts/check-container-env.sh` runs the real `container-env.sh` against fake `.env` files in a scratch tree and asserts the forwarding contract (exact allowlist, `DEVCONTAINER_*`/unknown/decoy exclusions, duplicate/quoted/empty parsing, missing-`.env` behavior, mode 600). Wired into CI (`ci.yaml` validate job) and local parity (`just validate-container-env`, part of `just validate`).
+
 **Cluster foundation**
 
 - **App-of-Apps** — ApplicationSets driven by Helm values, platform local/helm split, per-environment values (`values.yaml` / `values-dev.yaml`)

@@ -95,3 +95,6 @@ jobs:
 
       - name: Per-app contracts (clean render + upgrade guard)
         run: ./scripts/check-app-contracts.sh
+
+      - name: Devcontainer env allowlist contract
+        run: ./scripts/check-container-env.sh
