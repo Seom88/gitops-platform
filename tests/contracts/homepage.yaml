@@ -11,10 +11,13 @@ values:
 render:
   namespace: homepage
   schema_validation: true
-  # Rendered-output pins (render.contains): the digest-pinned image, the
-  # Tailscale Ingress host the allowed-hosts env must match (ADR-018), and
-  # the Service port the ingress proxy targets.
+  # Rendered-output pins: image_from_values derives the expected image
+  # ref from values.yaml at check time, so Renovate tag+digest bumps pass
+  # without touching this contract (a literal pin broke CI on
+  # renovate/all-non-major, 2026-12-16). contains adds the Tailscale
+  # Ingress host the allowed-hosts env must match (ADR-018) and the
+  # Service port the ingress proxy targets.
+  image_from_values: image
   contains:
-    - "ghcr.io/gethomepage/homepage:v2.8.0@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18"
     - "homepage.lonk-mirfak.ts.net"
     - "port: 3000"

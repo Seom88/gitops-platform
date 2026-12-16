@@ -30,7 +30,11 @@ render:                     # optional
   namespace: nextcloud      # release namespace for helm template (default: app)
   schema_validation: true   # default true; false adds --skip-schema-validation
   contains:                 # optional; substrings the rendered output must contain
-    - "port: 3000"          # (no commas; use for image refs, ingress hosts, ports)
+    - "port: 3000"          # (no commas; use for ingress hosts, ports)
+  # image_from_values: image # optional; dotted key into the values files
+  #   (first file resolving it to a string wins) whose value is prepended
+  #   to contains. Use for image refs: Renovate bumps tag+digest in
+  #   values, so a literal image pin in contains fails every bump.
 # database_upgrade:         # optional; stateful apps whose image bump may
 #   required_on_image_bump: true   #   need a DB upgrade
 #   mechanism: entrypoint-hook     # optional; automatic in-pod upgrade (see

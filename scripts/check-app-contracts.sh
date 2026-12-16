@@ -89,7 +89,7 @@ except ImportError:
     sys.exit(1)
 
 TOP = {"app", "chart", "values", "render", "database_upgrade", "runtime_probe"}
-RENDER = {"namespace", "schema_validation", "contains"}
+RENDER = {"namespace", "schema_validation", "contains", "image_from_values"}
 DB = {"required_on_image_bump", "mechanism", "namespace", "deployment", "command"}
 PROBE = {"namespace", "deployment", "command", "fail_when_true"}
 
@@ -145,6 +145,40 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
     ):
         errors += bad(path, f"render.contains must be a list of non-empty substrings without commas, got {contains!r}")
         contains = []
+    # image_from_values: dotted key into the contract's values files
+    # (first file resolving it to a string wins); the resolved string is
+    # prepended to contains. Use for image refs: Renovate bumps
+    # tag+digest in values, so a literal pin would fail every bump.
+    img_src = render.get("image_from_values", "")
+    if img_src != "":
+        if not token_ok(img_src) or not all(token_ok(p) for p in img_src.split(".")):
+            errors += bad(path, f"render.image_from_values must be a dotted values key (e.g. 'image'), got {img_src!r}")
+            img_src = ""
+    if img_src:
+        errs_before = errors
+        resolved = None
+        for vf in values:
+            try:
+                with open(vf) as fh:
+                    vdata = yaml.safe_load(fh)
+            except Exception as e:
+                errors += bad(path, f"render.image_from_values: cannot read values file {vf!r}: {e}")
+                break
+            cur = vdata
+            for part in img_src.split("."):
+                cur = cur.get(part) if isinstance(cur, dict) else None
+                if cur is None:
+                    break
+            if isinstance(cur, str) and cur != "":
+                resolved = cur
+                break
+        if resolved is None:
+            if errors == errs_before:
+                errors += bad(path, f"render.image_from_values key {img_src!r} not found as a string in any values file {values!r}")
+        elif "," in resolved or "\x1f" in resolved:
+            errors += bad(path, f"render.image_from_values resolved to a value unusable as a contains needle: {resolved!r}")
+        elif resolved not in contains:
+            contains.insert(0, resolved)
     db = data.get("database_upgrade") or {}
     if not isinstance(db, dict) or any(k not in DB for k in db):
         errors += bad(path, f"database_upgrade keys allowed: {sorted(DB)}")
