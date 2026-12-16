@@ -128,3 +128,6 @@ jobs:
 
       - name: Render-validator negatives (mutated renders must fail)
         run: ./scripts/check-render-validator-negatives.sh
+
+      - name: Renovate extraction overlap (no double-extracted deps)
+        run: ./scripts/check-renovate-extraction.sh
