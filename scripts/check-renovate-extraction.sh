@@ -85,36 +85,34 @@ for mgr in managers:
 
 rules = cfg.get("packageRules") or []
 
-# Immich chart disabled (helmv3 only; app images via helm-values untouched).
-immich_disabled = False
-for r in rules:
-    if r.get("enabled") is False and pkg_matches(r.get("matchPackageNames"), "immich"):
-        mgrs = r.get("matchManagers") or ["helmv3"]
-        if "helmv3" in mgrs:
-            immich_disabled = True
-if not immich_disabled:
-    fail("immich chart (helmv3) must stay enabled:false — no matching packageRule found "
-         "(pinDigests:false does NOT disable updates)")
+# Effective per-package config: rules apply in order, later overrides
+# earlier — an existential check passes even if a later rule re-enables
+# or regroups, so merge in order and assert the FINAL values.
+def effective(pkg, manager=None):
+    eff = {}
+    for r in rules:
+        if r.get("matchPackageNames") is not None and not pkg_matches(r["matchPackageNames"], pkg):
+            continue
+        if manager and r.get("matchManagers") is not None and manager not in r["matchManagers"]:
+            continue
+        for k in ("enabled", "groupName", "automerge"):
+            if k in r:
+                eff[k] = r[k]
+    return eff
 
-# Postgres carved out of the automerge group (rule order matters).
-group_idx = next((i for i, r in enumerate(rules) if r.get("groupSlug") == "all-non-major"), None)
-if group_idx is None:
+if effective("immich", "helmv3").get("enabled") is not False:
+    fail("immich chart (helmv3) EFFECTIVE enabled must be false (pinDigests:false does NOT disable updates)")
+
+group_rule = next((r for r in rules if r.get("groupSlug") == "all-non-major"), None)
+if group_rule is None:
     fail("all-non-major group rule (groupSlug=all-non-major) not found — grouping contract changed, update this check")
 else:
-    group_name = rules[group_idx].get("groupName")
-    carved = any(
-        i > group_idx
-        and pkg_matches(r.get("matchPackageNames"), "ghcr.io/cloudnative-pg/postgresql")
-        and r.get("groupName") not in (None, group_name)
-        and r.get("automerge") is False
-        for i, r in enumerate(rules)
-    )
-    if not carved:
-        fail("Postgres must have a manual-group rule AFTER the all-non-major group rule "
-             "(different groupName + automerge:false); inside the group it freezes automerge for everyone")
+    pg = effective("ghcr.io/cloudnative-pg/postgresql")
+    if pg.get("automerge") is not False or pg.get("groupName") in (None, group_rule.get("groupName")):
+        fail(f"Postgres EFFECTIVE automerge/groupName must be manual+outside group (got {pg.get('automerge')!r}/{pg.get('groupName')!r})")
     for r in rules:
-        if r.get("automerge") is False and r.get("groupName") == group_name:
-            fail(f"non-automerge rule inside automerge group '{group_name}': {r.get('description', '')[:60]}")
+        if r.get("automerge") is False and r.get("groupName") == group_rule.get("groupName"):
+            fail(f"non-automerge rule inside automerge group: {r.get('description', '')[:60]}")
 
 if errors:
     for e in errors:
