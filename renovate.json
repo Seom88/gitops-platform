@@ -2,11 +2,15 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "baseBranchPatterns": ["main"],
-  "schedule": ["before 5am on monday"],
+  "schedule": ["before 5am on monday,wednesday,friday"],
   "timezone": "Europe/Madrid",
   "labels": ["dependencies"],
   "ignorePaths": ["**/charts/*.tgz"],
   "minimumReleaseAge": "1 day",
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["dependencies", "security"]
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -95,10 +99,22 @@
       "pinDigests": true
     },
     {
-      "description": "Single PR for every non-major update: one groupName puts all matching updates (docker tags and digests, helm charts, helm-values images, GitHub Actions) into the same branch/PR. Majors are excluded on purpose - they keep their own PR and never automerge. Side effect: ghcr.io/cloudnative-pg/postgresql still carries automerge:false, and a group containing any non-automerge dep will not automerge, so this single PR is human-merged by design. The previous per-domain groups (kubectl jobs / helm charts / github actions) were removed because they would each raise their own PR; their extra labels went with them since one PR can only carry one label set. Replacement and lockFileMaintenance updates can never be grouped.",
+      "description": "Single PR for every non-major update: one groupName puts all matching updates (docker tags and digests, helm charts, helm-values images, GitHub Actions) into the same branch/PR. Majors are excluded on purpose - they keep their own PR and never automerge. Postgres is carved OUT of this group by the last packageRule below (own manual group): a group containing any non-automerge dep does not automerge at all, which previously froze every digest CVE fix behind the human-merged group PR. The previous per-domain groups (kubectl jobs / helm charts / github actions) were removed because they would each raise their own PR; their extra labels went with them since one PR can only carry one label set. Replacement and lockFileMaintenance updates can never be grouped.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest", "rollback"],
       "groupName": "all non-major updates",
       "groupSlug": "all-non-major"
+    },
+    {
+      "description": "pinDigest adds a digest pin to the same tag (bitnami/kubectl jobs) — no new code, same risk class as a digest bump; without automerge here a pinDigest dep inside the group blocks the whole group's automerge",
+      "matchUpdateTypes": ["pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": "Postgres gets its OWN group and stays manual (every bump restarts DB pods). This rule must stay AFTER the all-non-major group rule: its groupName overrides the group assignment, so postgres updates no longer sit inside the automerging group and freeze it. Placed before the group rule, the group rule would re-group it.",
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "groupName": "postgresql (manual review)",
+      "groupSlug": "postgresql-manual",
+      "automerge": false
     }
   ]
 }

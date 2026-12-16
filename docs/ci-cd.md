@@ -147,7 +147,7 @@ Triggers: `push` + weekly cron (`0 4 * * 1`, Mondays 04:00 UTC) + `workflow_disp
 
 All jobs run with `permissions: contents: read` + `security-events: write` (least privilege for SARIF upload). Digest-pinned first-party images (homepage, kubectl jobs, velero plugin, aws-cli bucket-init, nextcloud app — digest travels inside the tag) block the workflow on HIGH/CRITICAL findings outside `.trivyignore`; upstream subchart images are advisory (`continue-on-error: true`) because only upstream releases fix them — they stay pinned transitively via `Chart.lock` and are re-scanned weekly. Image names contain `/` and `:`, so the SARIF filename is derived in bash (`safe=${IMAGE//[:\/]/_}`). A chart that fails to render is skipped with a warning instead of breaking discovery; empty discovery fails loudly rather than passing vacuously. Consciously accepted CVEs go in `.trivyignore` (one per line, with justification and review date).
 
-First-party images are digest-pinned (`tag@sha256:…`, tag kept for Renovate). Upstream subchart images are pinned transitively via `Chart.lock`. Renovate's `github-actions` manager already groups these actions for automatic weekly bumps, and the `kubectl jobs` group (`pinDigests: true`) plus the docker regex managers track the pinned refs.
+First-party images are digest-pinned (`tag@sha256:…`, tag kept for Renovate). Upstream subchart images are pinned transitively via `Chart.lock`. Renovate's `github-actions` manager already groups these actions for automatic weekly bumps, and the docker regex managers plus `pinDigests` rules track the pinned refs.
 
 Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summary; soft-fails if `trivy` is not installed — heavy network pulls, deliberately not part of `just validate`).
 
@@ -219,14 +219,14 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 
 ## Renovate
 
-`renovate.json` runs weekly **Monday before 05:00 `Europe/Madrid`**, `config:recommended`, `baseBranchPatterns: ["main"]`, labels `dependencies`, ignores `**/charts/*.tgz`. **This repo has no `dev` environment** (single k3s cluster; the `dev` branch is dormant), so Renovate targets `main` directly and ArgoCD pull-deploys `main` on merge — the only gates are CI, `minimumReleaseAge`, and the human review of majors.
+`renovate.json` runs **Mon/Wed/Fri before 05:00 `Europe/Madrid`**, `config:recommended`, `baseBranchPatterns: ["main"]`, labels `dependencies`, ignores `**/charts/*.tgz`. `vulnerabilityAlerts` is enabled (labelled `security`): CVE fixes get out-of-schedule PRs instead of waiting for the next run — this requires Dependabot alerts enabled in the repo's Security settings. **This repo has no `dev` environment** (single k3s cluster; the `dev` branch is dormant), so Renovate targets `main` directly and ArgoCD pull-deploys `main` on merge — the only gates are CI, `minimumReleaseAge`, and the human review of majors.
 
 | Rule | Update types | Automerge |
 |------|--------------|-----------|
 | minor/patch — **all datasources** (docker images, helm charts, GitHub Actions, regex managers) | minor, patch | `true` after 3 days (single grouped PR: `all non-major updates`) |
 | docker digest bumps on already-pinned refs (`tag@sha256:…` → new bits) | digest | `true` (`minimumReleaseAge: null`, since `timestamp-required` would stall them) |
 | Majors — everything | major | `false` (manual review, review the PR before merging) |
-| Postgres (`ghcr.io/cloudnative-pg/postgresql`) | any | `false` (every bump restarts the DB pods) |
+| Postgres (`ghcr.io/cloudnative-pg/postgresql`) | any | `false` (every bump restarts the DB pods) — **own manual group**, carved out of `all non-major updates`: a non-automerge dep inside the group freezes automerge for the whole group (this froze digest CVE fixes behind a human-merged group PR until 2026-12-16) |
 | Helm charts | minor/patch/major | automerge inherits the minor/patch rule as part of the single `all non-major updates` group — there are no per-chart automerge exclusions (vault/longhorn/cert-manager included); majors still never automerge |
 | GitHub Actions | minor/patch/major | automerge inherits the minor/patch rule as part of the same single non-major group |
 
