@@ -24,6 +24,25 @@ if ! command -v shellcheck >/dev/null 2>&1; then
   exit 0
 fi
 
+# Inventory assert: every tracked .sh in the repo must be covered above.
+# A script added under a new tree (e.g. platform/<x>/scripts/) would
+# otherwise escape shellcheck silently (pre-commit would catch it staged,
+# CI would not). Only when git metadata is present (CI checkout / local repo).
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  uncovered=()
+  while IFS= read -r f; do
+    case " ${scripts[*]} " in
+      *" $f "*) ;;
+      *) uncovered+=("$f") ;;
+    esac
+  done < <(git ls-files '*.sh')
+  if [ "${#uncovered[@]}" -gt 0 ]; then
+    echo "❌ tracked shell script(s) not covered by shellcheck-check.sh inventory: ${uncovered[*]}" >&2
+    echo "   Add them to the enumeration at the top of scripts/shellcheck-check.sh" >&2
+    exit 1
+  fi
+fi
+
 shellcheck --version
 # -x: follow sourced files (source= directives resolve relative to repo root)
 for s in "${scripts[@]}"; do

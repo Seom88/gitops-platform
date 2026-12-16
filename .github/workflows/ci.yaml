@@ -30,8 +30,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python deps (PyYAML)
-        # check-yaml.sh (YAML sanity) and check-app-contracts.sh import yaml,
+      - name: Setup Python deps (PyYAML + yamllint)
+        # check-yaml.sh (YAML sanity + yamllint, strict in CI via
+        # CHECK_YAML_STRICT=1) and check-app-contracts.sh import yaml,
         # but ubuntu-latest ships no PyYAML (runner-images #7962) — without
         # this the sanity gate is a soft-skip and the contracts step hard-fails.
         # Throwaway venv exposed via GITHUB_PATH so every later step sees it,
@@ -39,7 +40,7 @@ jobs:
         run: |
           pydir="$(mktemp -d)/py"
           python3 -m venv "$pydir"
-          "$pydir/bin/pip" install --quiet pyyaml
+          "$pydir/bin/pip" install --quiet pyyaml yamllint
           echo "$pydir/bin" >> "$GITHUB_PATH"
 
       - name: Secret scan (detect-secrets, baseline-gated)
@@ -76,6 +77,8 @@ jobs:
           ./scripts/shellcheck-check.sh
 
       - name: YAML sanity + yamllint (errors block; warnings pass)
+        env:
+          CHECK_YAML_STRICT: "1"
         run: ./scripts/check-yaml.sh
 
       - name: Inline image convention (no split repository/tag in values)
@@ -98,3 +101,9 @@ jobs:
 
       - name: Devcontainer env allowlist contract
         run: ./scripts/check-container-env.sh
+
+      - name: SOPS placement (enc files vs .sops.yaml rules)
+        run: ./scripts/check-sops.sh
+
+      - name: CI / justfile / docs parity
+        run: ./scripts/check-validate-parity.sh

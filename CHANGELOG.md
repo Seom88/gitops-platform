@@ -33,6 +33,7 @@ This project has never been released. There is no version tag and no published b
 ### Added
 
 - **Devcontainer env allowlist contract test** — `scripts/check-container-env.sh` runs the real `container-env.sh` against fake `.env` files in a scratch tree and asserts the forwarding contract (exact allowlist, `DEVCONTAINER_*`/unknown/decoy exclusions, duplicate/quoted/empty parsing, missing-`.env` behavior, mode 600). Wired into CI (`ci.yaml` validate job) and local parity (`just validate-container-env`, part of `just validate`).
+- **More CI contract checks** — render matrix now also renders every `values-dev.yaml` overlay, asserts non-empty output per chart (was discarded), and asserts zero `CiliumNetworkPolicy` documents leak out with `ciliumNetworkPolicy.enabled=false`; Homepage is under a per-app contract with a coverage guard (`apps/*` ⊆ `tests/contracts/`); `scripts/check-sops.sh` asserts every `*.enc.yaml` matches a `.sops.yaml` creation_rule outside `templates/`; `scripts/check-validate-parity.sh` asserts CI scripts == `just validate` aggregate == the `ci-cd.md` sub-recipe list and that documented `just <recipe>` names exist; `check-yaml.sh` gains strict mode (`CHECK_YAML_STRICT=1` in CI, yamllint now actually installed there instead of silently skipped) and `shellcheck-check.sh` asserts every tracked `.sh` is in its inventory.
 
 **Cluster foundation**
 

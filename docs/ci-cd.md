@@ -122,9 +122,12 @@ jobs:
 | `json sanity` | `python3 -m json.tool` over `**/*.json` skipping `charts/.git/node_modules`; warn if `renovate.json` missing |
 | `renovate config validation` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` (schema, option names, config migrations) |
 | `per-app contracts` | `scripts/check-app-contracts.sh` — every app contract renders cleanly from a pristine copy + upgrade guard present |
+| `devcontainer env` | `scripts/check-container-env.sh` — selective `.env` forwarding allowlist contract (ADR-026): exact key set, host-only `DEVCONTAINER_*`/unknown exclusions, missing-`.env` behavior, mode 600 |
+| `sops placement` | `scripts/check-sops.sh` — every `*.enc.yaml` matches a `.sops.yaml` creation_rule and lives under `<chart>/sops/` (never `templates/`); single age recipient across rules |
+| `validate parity` | `scripts/check-validate-parity.sh` — CI validate scripts == `just validate` aggregate == the sub-recipe list in this doc; every documented `just <recipe>` name exists in the justfile |
 | `yamllint` | `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (preinstalled on the runner; templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
-Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`.
+Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`.
 
 ### `security.yaml` — Security jobs (Trivy scans, no cluster)
 
@@ -165,7 +168,7 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
 | Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
 | App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
-| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts) | `justfile` |
+| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity) | `justfile` |
 | Hardened inputs | `helm lint` strict, `null` guards in bootstrap, CSI wait gate before Vault | [Getting Started](./getting-started.md), `bootstrap/init-gitops.sh` |
 
 ## Justfile

@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -340,6 +340,8 @@ validate:
     @just validate-policy-pairs
     @just validate-contracts
     @just validate-container-env
+    @just validate-sops
+    @just validate-parity
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -385,6 +387,14 @@ validate-contracts:
 # Devcontainer env allowlist contract (ADR-026) — mirrors CI validate job
 validate-container-env:
     ./scripts/check-container-env.sh
+
+# SOPS placement vs .sops.yaml creation_rules — mirrors CI validate job
+validate-sops:
+    ./scripts/check-sops.sh
+
+# CI / justfile / docs parity for the validate set — mirrors CI validate job
+validate-parity:
+    ./scripts/check-validate-parity.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:
