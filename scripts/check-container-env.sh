@@ -114,9 +114,12 @@ grep -Fxq 'GIT_USER_EMAIL=' "$out" || fail "missing .env must write empty GIT_US
 # A .env edited on Windows must not smuggle a \r into forwarded values, a
 # value may legitimately contain '=' (tokens/URLs), and single-quoted
 # values unquote like double-quoted ones.
+# NOTE: the detect-secrets pragma must not trail a continuation backslash
+# (backslash-space-comment is not a line continuation) — assignment line.
+aws_line="AWS_SECRET_ACCESS_KEY='single-quoted-secret'"  # pragma: allowlist secret
 printf '%s\r\n' \
     'GIT_USER_NAME=crlf-tester' \
-    "AWS_SECRET_ACCESS_KEY='single-quoted-secret'" \  # pragma: allowlist secret
+    "$aws_line" \
     'S3_ENDPOINT=https://s3.example.ts.net/path?token=a=b=c' \
     > "$env_file"
 run
