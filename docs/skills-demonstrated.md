@@ -15,7 +15,7 @@ This document outlines the technical and operational skills demonstrated by the 
 **Evidence:**
 - **App-of-Apps pattern** — See [`gitops/Chart.yaml`](../gitops/Chart.yaml) and [`gitops/templates/apps/`](../gitops/templates/apps/) for wave-ordered deployments
 - **Wave ordering** — Custom Application health probes (ADR-006) gate each wave on `Synced + Healthy` (cert-manager before `velero`, valkey before `immich`/`nextcloud`, CloudNativePG before its user apps; Vault is paused per ADR-017)
-- **CSI readiness gates** — Longhorn deployed as wave -1 (ADR-005) to ensure storage is available before stateful workloads
+- **CSI readiness gates** — Longhorn deployed as a platform app (ADR-005) to ensure storage is available before stateful workloads
 - **Architecture Decision Records** — See [`docs/adrs/`](./adrs/) documenting key choices and tradeoffs
 - **Multi-environment support** — `values.yaml` (prod) and `values-dev.yaml` (dev branch) for declarative environment differences
 
@@ -87,12 +87,13 @@ You understand GitOps as a paradigm, not just a tool. Sync-wave ordering and hea
 - Custom observability exporting
 
 **Evidence:**
-- **Tailscale Integration** — Mesh VPN operator (wave `-2`) + per-app Ingresses owned by each chart via `tailscaleIngress` values (one MagicDNS device per app, each at `/` root). See [`platform/ts-operator/`](../platform/ts-operator/) and ADRs 001/018
+- **Tailscale Integration** — Mesh VPN operator + per-app Ingresses owned by each chart via `tailscaleIngress` values (one MagicDNS device per app, each at `/` root). See [`platform/ts-operator/`](../platform/ts-operator/) and ADRs 001/018
 - **Platform Ingress Templates** — Per-chart Ingress pattern (each chart renders its own `tailscale-ingress.yaml` → own device; orphan `argocd`/`hubble` live in `ts-operator/templates/infra/`). See [`platform/vault/templates/tailscale-ingress.yaml`](../platform/vault/templates/tailscale-ingress.yaml)
-- **Network Policies** — Identity-aware `CiliumNetworkPolicy` (`cilium.io/v2`) across the 11 charts that render policies (`vault`, `velero`, `longhorn`, `monitoring`, `trivy-operator`, `ts-operator`, `valkey`, `kepler`, `homepage`, `immich`, `nextcloud`; kepler uses the singular `cilium-networkpolicy.yaml`) with allow-dns / allow-egress / allow-ingress (eBPF, kubeProxyReplacement strict, Hubble 4244/4245). See [`platform/*/templates/cilium-networkpolicies.yaml`](../platform/vault/templates/cilium-networkpolicies.yaml) (each gated by `ciliumNetworkPolicy.enabled=true`; Cilium 1.20.1, Gateway API 1.2.3). Legacy `networking.k8s.io/v1` `networkpolicy.yaml` retained for non-Cilium clusters
-- **Monitoring Stack** — Prometheus (metrics), Grafana (dashboards), Loki (SingleBinary + external RustFS S3 + gateway) + Alloy (stateless DaemonSet log collector via `discovery.kubernetes` → `loki.source.kubernetes` → `loki.write` to `http://monitoring-loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push` with `X-Scope-OrgID: fake`; no PVC, RBAC auto-created; replaces Promtail — deprecated). See [`platform/monitoring/`](../platform/monitoring/) and [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml) (`loki` + `alloy` blocks, chart `alloy:1.14.0`)
+- **Network Policies** — Identity-aware `CiliumNetworkPolicy` (`cilium.io/v2`) across the 12 charts that render policies (`vault`, `velero`, `longhorn`, `monitoring`, `trivy-operator`, `ts-operator`, `valkey`, `kepler`, `rancher`, `homepage`, `immich`, `nextcloud`; kepler uses the singular `cilium-networkpolicy.yaml`) with allow-dns / allow-egress / allow-ingress (eBPF, kubeProxyReplacement strict, Hubble 4244/4245). See [`platform/*/templates/cilium-networkpolicies.yaml`](../platform/vault/templates/cilium-networkpolicies.yaml) (each gated by `ciliumNetworkPolicy.enabled=true`; Cilium 1.20.1, Gateway API 1.2.3). Legacy `networking.k8s.io/v1` `networkpolicy.yaml` retained for non-Cilium clusters
+- **Monitoring Stack** — Prometheus (metrics), Grafana (dashboards), Loki (SingleBinary + gateway, filesystem storage on its Longhorn PVC since Oct 2026 — deliberately off RustFS S3) + Alloy (stateless DaemonSet log collector via `discovery.kubernetes` → `loki.source.kubernetes` → `loki.write` to `http://monitoring-loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push` with `X-Scope-OrgID: fake`; no PVC, RBAC auto-created; replaces Promtail — deprecated). See [`platform/monitoring/`](../platform/monitoring/) and [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml) (`loki` + `alloy` blocks, chart versions pinned in `platform/monitoring/Chart.yaml`)
+- **Rancher Management Plane** — Rancher (`platform/rancher`, wave 4, namespace `cattle-system`) as browser UI/RBAC surface for the local cluster only, behind the per-app Tailscale Ingress with its own Cilium policies; ArgoCD remains the deploy engine and no downstream clusters are managed (ADR-027)
 - **Vault Metrics (when re-enabled)** — Prometheus endpoints for Vault health, sealed state, replication status
-- **Log Aggregation** — Loki with external RustFS S3 backend for centralized logging, shipped by Alloy. Grafana Explore + LogQL and dashboard Logs panels. See [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml)
+- **Log Aggregation** — Loki with filesystem storage on its Longhorn PVC for centralized logging, shipped by Alloy. (It previously used an external RustFS S3 backend; abandoned in Oct 2026 so TrueNAS restarts and HDD spin-down no longer sit on the log write path — ADR-024 amendment.) Grafana Explore + LogQL and dashboard Logs panels. See [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml)
 
 **What Recruiters See:**
 Zero-trust isn't just a buzzword for you — you've implemented it. Metrics collection and observability show maturity in ops thinking.
@@ -110,7 +111,7 @@ Zero-trust isn't just a buzzword for you — you've implemented it. Metrics coll
 - Stateful database design (CloudNativePG, Barman PITR) and single-node tradeoff analysis
 
 **Evidence:**
-- **Longhorn Deployment** — Wave -1 app with CSI readiness gates. See [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) and ADR-005
+- **Longhorn Deployment** — Platform app with CSI readiness gates. See [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) and ADR-005
 - **Longhorn Node Prep** — Nodes provide `iscsi-tools` and kubelet extraMounts for `/var/lib/longhorn`
 - **External S3** — RustFS as externalized object storage for backups and logs. See [`docs/rustfs-iam.md`](./rustfs-iam.md)
 - **Vault Raft (paused, ADR-017)** — consensus design retained in the chart; currently gated off and scaled to 1 replica because the cluster is single-node (ADR-019). See [`platform/vault/values.yaml`](../platform/vault/values.yaml)
@@ -153,7 +154,7 @@ Backups are easy to claim and hard to prove. You ran a restore, wrote down what 
 - **GitHub Actions** — Separate `ci.yaml` (validate) + `security.yaml` (security jobs: helm lint/template, image-convention, detect-secrets, ShellCheck, Trivy images + misconfig with SARIF). CI never touches the cluster — deploys are GitOps pull via ArgoCD. See [`.github/workflows/`](../.github/workflows/)
 - **CI Workflow** — `CI` + `Security` workflows. See [`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml) and [`docs/ci-cd.md`](./ci-cd.md)
 - **GitOps pull deploys** — ArgoCD root app self-manages (automated + prune + selfHeal); break-glass bootstrap/secrets via `just init-prod` / `just secrets-apply`. See [`docs/ci-cd.md`](./ci-cd.md)
-- **Renovate Configuration** — Weekly dependency updates with manual review for critical components. See [`renovate.json`](../renovate.json)
+- **Renovate Configuration** — Weekly dependency updates targeting `main`: minor/patch and digest bumps automerge for all datasources (one grouped non-major PR), majors and Postgres images wait for human review. See [`renovate.json`](../renovate.json)
 - **Local Validation** — `just validate` / `just validate-images` / `just scan-config` mirror CI checks offline. See [`justfile`](../justfile)
 - **Read-only check** — `--check` on the bootstrap script verifies the root Application without applying; `--force` reapplies. See [`bootstrap/init-gitops.sh`](../bootstrap/init-gitops.sh)
 
@@ -191,7 +192,7 @@ You can let AI agents work in your repo without handing them the production clus
 
 **Evidence:**
 - **Solar-aware backup window** — `daily-full` runs at 18:00 UTC (13:00 Bogotá) inside the solar window; 200 W panel + 768 Wh battery. See [ADR-025](./adrs/025-solar-energy-aware-operations.md).
-- **Kepler** — wave-3 exporter scraping RAPL power every 30 s, dashboard + ServiceMonitor, resources capped at 1 core / 256 MiB.
+- **Kepler** — exporter scraping RAPL power every 30 s, dashboard + ServiceMonitor, resources capped at 1 core / 256 MiB.
 - **Right-sizing** — Longhorn reservation cut 30% → 15%, Prometheus 15 → 12 GiB, Loki 5 → 2 GiB on a 32 GiB node.
 
 **What Recruiters See:**
@@ -265,7 +266,7 @@ This isn't a one-off project. You're building for growth and learning continuous
 **Current Status:** v1.0.0 is **not tagged**. Phases 1-4 are deployed; nothing blocks v1.0.0 (the formal Velero restore drill is deferred to v2.0 by decision). The authoritative release state is in [`docs/roadmap.md` § What blocks v1.0.0](./roadmap.md#what-blocks-v100). This file does not carry its own version string.
 
 **What's Planned Next:**
-- **Velero Restore Drills** — formal clean-cluster RTO/RPO validation (Velero on RustFS S3 `velero-homelab`; Loki on RustFS S3 `loki`)
+- **Velero Restore Drills** — formal clean-cluster RTO/RPO validation (Velero on RustFS S3 `velero-homelab`)
 - **v2.0** — Vault return (ADR-017), Gateway API BYOD ingress consolidation, compliance/policy work, Phase 5 Python ops layer (CLI automation, infrastructure tests, custom metrics)
 
 See [Roadmap](./roadmap.md) for detailed phase breakdown and timeline.

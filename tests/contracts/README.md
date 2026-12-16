@@ -29,6 +29,8 @@ values:                     # optional; values files (relative to repo root), ap
 render:                     # optional
   namespace: nextcloud      # release namespace for helm template (default: app)
   schema_validation: true   # default true; false adds --skip-schema-validation
+  contains:                 # optional; substrings the rendered output must contain
+    - "port: 3000"          # (no commas; use for image refs, ingress hosts, ports)
 # database_upgrade:         # optional; stateful apps whose image bump may
 #   required_on_image_bump: true   #   need a DB upgrade
 #   mechanism: entrypoint-hook     # optional; automatic in-pod upgrade (see

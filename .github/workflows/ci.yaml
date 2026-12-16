@@ -30,8 +30,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python deps (PyYAML)
-        # check-yaml.sh (YAML sanity) and check-app-contracts.sh import yaml,
+      - name: Setup Python deps (PyYAML + yamllint)
+        # check-yaml.sh (YAML sanity + yamllint, strict in CI via
+        # CHECK_YAML_STRICT=1) and check-app-contracts.sh import yaml,
         # but ubuntu-latest ships no PyYAML (runner-images #7962) — without
         # this the sanity gate is a soft-skip and the contracts step hard-fails.
         # Throwaway venv exposed via GITHUB_PATH so every later step sees it,
@@ -39,7 +40,10 @@ jobs:
         run: |
           pydir="$(mktemp -d)/py"
           python3 -m venv "$pydir"
-          "$pydir/bin/pip" install --quiet pyyaml
+          # Pinned: CHECK_YAML_STRICT=1 turns a missing tool into a hard
+          # failure, so an unpinned upstream release must not be able to
+          # turn this gate red (or silently change its verdict) on its own.
+          "$pydir/bin/pip" install --quiet "pyyaml==6.0.5" "yamllint==1.38.0"
           echo "$pydir/bin" >> "$GITHUB_PATH"
 
       - name: Secret scan (detect-secrets, baseline-gated)
@@ -76,6 +80,8 @@ jobs:
           ./scripts/shellcheck-check.sh
 
       - name: YAML sanity + yamllint (errors block; warnings pass)
+        env:
+          CHECK_YAML_STRICT: "1"
         run: ./scripts/check-yaml.sh
 
       - name: Inline image convention (no split repository/tag in values)
@@ -95,3 +101,30 @@ jobs:
 
       - name: Per-app contracts (clean render + upgrade guard)
         run: ./scripts/check-app-contracts.sh
+
+      - name: Devcontainer env allowlist contract
+        run: ./scripts/check-container-env.sh
+
+      - name: SOPS placement (enc files vs .sops.yaml rules)
+        run: ./scripts/check-sops.sh
+
+      - name: CI / justfile / docs parity
+        run: ./scripts/check-validate-parity.sh
+
+      - name: Image discovery contract (stubbed helm)
+        run: ./scripts/check-discover-images.sh
+
+      - name: Tailscale Secret contract (stubbed kubectl)
+        run: ./scripts/check-tailscale-secret.sh
+
+      - name: init-sops guards + ordering (stubbed aws/sops/kubectl)
+        run: ./scripts/check-init-sops.sh
+
+      - name: Contract schema negatives (validator must reject)
+        run: ./scripts/check-contract-negatives.sh
+
+      - name: Dev-kubeconfig early guards (no cluster)
+        run: ./scripts/check-dev-kubeconfig.sh
+
+      - name: Render-validator negatives (mutated renders must fail)
+        run: ./scripts/check-render-validator-negatives.sh

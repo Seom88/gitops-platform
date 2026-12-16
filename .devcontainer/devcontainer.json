@@ -20,7 +20,10 @@
     "type=volume,source=gitops-fish-history,target=/home/vscode/.local/share/fish",
     "type=volume,source=gitops-engram,target=/home/vscode/.engram",
     "type=volume,source=gitops-codegraph,target=/home/vscode/.codegraph",
-    "type=volume,source=gitops-omp,target=/home/vscode/.omp"
+    "type=volume,source=gitops-omp,target=/home/vscode/.omp",
+    "type=volume,source=gitops-opencode,target=/home/vscode/.local/share/opencode",
+    "type=volume,source=gitops-opencode-config,target=/home/vscode/.config/opencode",
+    "type=volume,source=gitops-gentle,target=/home/vscode/.gentle-ai"
   ],
   "containerEnv": {
     "PROJECT_NAME": "gitops-platform",
@@ -31,16 +34,15 @@
   "remoteEnv": {
     "KUBECONFIG": "/home/vscode/.kubeconfigs/prod/kubeconfig:/home/vscode/.kubeconfigs/dev/kubeconfig",
     "PNPM_HOME": "/home/vscode/.local/share/pnpm",
-    "PATH": "/home/vscode/.local/bin:/home/vscode/.local/share/pnpm/bin:/home/vscode/.local/share/pnpm:${containerEnv:PATH}"
+    "PATH": "/home/vscode/.local/bin:/home/vscode/.opencode/bin:/home/vscode/.local/share/pnpm/bin:/home/vscode/.local/share/pnpm:${containerEnv:PATH}"
   },
   "runArgs": [
     "--add-host=host.docker.internal:host-gateway",
     "--add-host=host.containers.internal:host-gateway",
-    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env",
-    "--env-file=${localWorkspaceFolder}/.env"
+    "--env-file=${localWorkspaceFolder}/.devcontainer/local-config/container-env"
   ],
   "features": {},
   "initializeCommand": "bash .devcontainer/scripts/dev-kubeconfig.sh && bash .devcontainer/scripts/container-env.sh",
   "postCreateCommand": "bash .devcontainer/scripts/post-create.sh",
-  "postStartCommand": "bash .devcontainer/scripts/ssh-git-setup.sh && bash .devcontainer/scripts/clipboard-setup.sh"
+  "postStartCommand": "bash .devcontainer/scripts/ssh-git-setup.sh && bash .devcontainer/scripts/clipboard-setup.sh && bash .devcontainer/scripts/agent-update.sh"
 }

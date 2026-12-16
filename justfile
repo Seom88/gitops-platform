@@ -52,7 +52,7 @@ dev-down:
     fi
     podman stop $ids
 
-# Delete the container (volumes survive; `just up` recreates it).
+# Delete the container (volumes survive; `just dev-up` recreates it).
 dev-clean:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -174,7 +174,7 @@ secrets-apply:
       set -a; source .env; set +a
     fi
     if [ ! -f .env ]; then
-      echo "⚠️  .env not found — using shell / CI env (GitHub Secrets)" >&2
+      echo "⚠️  .env not found — using shell env" >&2
     fi
     # Install secrets
     ./bootstrap/init-sops.sh
@@ -326,7 +326,7 @@ status-cluster:
 # dirty tree — CI uses ref:HEAD (pristine), so a lock drift would pass locally
 # and fail CI.
 validate:
-    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts)"
+    @echo "==> validate: running all checks (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives)"
     @just validate-gitops
     @just validate-render
     @just validate-platform
@@ -339,6 +339,15 @@ validate:
     @just validate-kepler
     @just validate-policy-pairs
     @just validate-contracts
+    @just validate-container-env
+    @just validate-sops
+    @just validate-parity
+    @just validate-discover-images
+    @just validate-tailscale-secret
+    @just validate-init-sops
+    @just validate-contract-negatives
+    @just validate-dev-kubeconfig
+    @just validate-render-negatives
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -380,6 +389,42 @@ validate-secrets:
 # Per-app contracts (clean render + upgrade guard) — mirrors CI validate job
 validate-contracts:
     ./scripts/check-app-contracts.sh
+
+# Devcontainer env allowlist contract (ADR-026) — mirrors CI validate job
+validate-container-env:
+    ./scripts/check-container-env.sh
+
+# SOPS placement vs .sops.yaml creation_rules — mirrors CI validate job
+validate-sops:
+    ./scripts/check-sops.sh
+
+# CI / justfile / docs parity for the validate set — mirrors CI validate job
+validate-parity:
+    ./scripts/check-validate-parity.sh
+
+# Image-discovery contract (stubbed helm; fail-closed pinned set) — mirrors CI validate job
+validate-discover-images:
+    ./scripts/check-discover-images.sh
+
+# Tailscale Secret guard/fallback contract (stubbed kubectl) — mirrors CI validate job
+validate-tailscale-secret:
+    ./scripts/check-tailscale-secret.sh
+
+# init-sops env guards, templates guard and velero-first ordering (stubbed aws/sops/kubectl) — mirrors CI validate job
+validate-init-sops:
+    ./scripts/check-init-sops.sh
+
+# Contract schema negatives: validator must reject malformed contracts — mirrors CI validate job
+validate-contract-negatives:
+    ./scripts/check-contract-negatives.sh
+
+# dev-kubeconfig early security guards (env -i + scratch HOME, no cluster) — mirrors CI validate job
+validate-dev-kubeconfig:
+    ./scripts/check-dev-kubeconfig.sh
+
+# Render-validator negatives: mutated renders must be rejected — mirrors CI validate job
+validate-render-negatives:
+    ./scripts/check-render-validator-negatives.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:

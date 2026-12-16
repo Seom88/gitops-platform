@@ -1,6 +1,6 @@
 # Roadmap
 
-**Status:** v1.0.0 **scope complete, not tagged** — manual Velero restore works; formal restore drill deferred to v2.0 · Cilium 1.20.1 (ADR-014) · Last updated: 26 Oct 2026
+**Status:** v1.0.0 **scope complete, not tagged** — manual Velero restore works; formal restore drill deferred to v2.0 · Cilium 1.20.1 (ADR-014) · Last updated: 16 Dec 2026
 
 This document tracks what is currently deployed in the cluster, what is required to complete the **v1.0.0** release, and what is planned for **v2.0**. The cluster uses Cilium 1.20.1 + Gateway API 1.2.3 + CiliumNetworkPolicy (ADR-014); subsequent releases are expected to be additive. The [README](../README.md) contains a short summary and links here.
 
@@ -18,9 +18,9 @@ Nothing. The v1 scope is deployed and the manual restore path works.
 
 **Ownership.** `argocd` is owned by the infra repo (this repo consumes ArgoCD as a pre-installed cluster prerequisite). `external-secrets` stays disabled until the Vault return in v2.0 ([ADR-017](./adrs/017-vault-paused-sops-default.md)).
 
-**Namespace ownership is a boundary, not a gap.** This repository deploys workloads into exactly twelve active namespaces and renders a gated `CiliumNetworkPolicy` for the ten first-party workload namespaces among them (`homepage`, `immich`, `kepler`, `longhorn-system`, `monitoring`, `nextcloud`, `tailscale`, `trivy-system`, `valkey`, `velero`). `cert-manager` and `cnpg-system` run upstream charts and are not covered by first-party policies; `vault` is covered but gated off. It deploys nothing at runtime into `argocd` — the ArgoCD `Application` objects under `gitops/` are consumed by the pre-installed cluster prerequisite, and the only other thing this repo places there is the `ts-operator`-owned `argocd` Ingress, which lives in `namespace: tailscale` and selects *toward* `argocd`, not inside it. `external-secrets` is the upstream chart `charts.external-secrets.io` and is **disabled** (`eso.enabled: false`). Neither has a first-party chart here, so there is no template to add; their policy belongs to the provisioning layer and to the upstream chart respectively. Full reasoning in [Policy coverage](#policy-coverage-adr-014). This is a disclosure for the release notes, not a deliverable of this release.
+**Namespace ownership is a boundary, not a gap.** This repository deploys workloads into exactly thirteen active namespaces and renders a gated `CiliumNetworkPolicy` for the eleven first-party workload namespaces among them (`cattle-system`, `homepage`, `immich`, `kepler`, `longhorn-system`, `monitoring`, `nextcloud`, `tailscale`, `trivy-system`, `valkey`, `velero`). `cert-manager` and `cnpg-system` run upstream charts and are not covered by first-party policies; `vault` is covered but gated off. It deploys nothing at runtime into `argocd` — the ArgoCD `Application` objects under `gitops/` are consumed by the pre-installed cluster prerequisite, and the only other thing this repo places there is the `ts-operator`-owned `argocd` Ingress, which lives in `namespace: tailscale` and selects *toward* `argocd`, not inside it. `external-secrets` is the upstream chart `charts.external-secrets.io` and is **disabled** (`eso.enabled: false`). Neither has a first-party chart here, so there is no template to add; their policy belongs to the provisioning layer and to the upstream chart respectively. Full reasoning in [Policy coverage](#policy-coverage-adr-014). This is a disclosure for the release notes, not a deliverable of this release.
 
-Nothing else gates v1.0.0. The **substrate** is the maintainer's single mini PC (`aleph`, AlmaLinux 10.2, single-node k3s v1.36.5) — the migration completed per [ADR-019](./adrs/019-single-node-bare-metal-migration.md) — and is an operational concern, **not** a v1 gate. It is tracked in [`odd/tasks/ci-kubeconfig-k3s.md`](../odd/tasks/ci-kubeconfig-k3s.md) and outside this release's scope.
+Nothing else gates v1.0.0. The **substrate** is the maintainer's single mini PC (`aleph`, Debian, single-node k3s v1.36.5) — the migration completed per [ADR-019](./adrs/019-single-node-bare-metal-migration.md) — and is an operational concern, **not** a v1 gate. It is tracked in [`odd/tasks/ci-kubeconfig-k3s.md`](../odd/tasks/ci-kubeconfig-k3s.md) and outside this release's scope.
 
 ---
 
@@ -30,14 +30,14 @@ Stated precisely, because the previous "10 charts — Complete" claim was wrong 
 
 | | Count | Detail |
 |---|---|---|
-| First-party charts in this repo | 13 | `gitops` + 12 under `platform/` and `apps/` |
-| …that render a `CiliumNetworkPolicy` | **11** | `platform/{vault,velero,longhorn,monitoring,trivy-operator,ts-operator,valkey,kepler}`, `apps/{homepage,immich,nextcloud}` |
-| …that do not | **2** | `gitops` (the App-of-Apps chart) and `s3-bucket-lib` (a Helm library chart that renders no workloads) |
+| First-party application charts in this repo | 13 | `gitops` + 9 under `platform/` + 3 under `apps/` (the `cilium-policy-lib` and `s3-bucket-lib` Helm library charts render no workloads and are not counted here) |
+| …that render a `CiliumNetworkPolicy` | **12** | `platform/{vault,velero,longhorn,monitoring,trivy-operator,ts-operator,valkey,kepler,rancher}`, `apps/{homepage,immich,nextcloud}` |
+| …that do not | **1** | `gitops` (the App-of-Apps chart) |
 
 The `argocd` and `external-secrets` workloads are **not first-party charts in this repo**; there is no `platform/argocd/` or `platform/external-secrets/` directory to add a template to. They are:
 
 - **`argocd`** — a cluster **prerequisite**, pre-installed before this repo syncs. Policy for it belongs in the provisioning layer.
-- **`external-secrets`** — the upstream chart `charts.external-secrets.io` version `2.11.0`, applied as an ArgoCD `Application` from [`gitops/templates/platform/00-external-secrets.yaml`](../gitops/templates/platform/00-external-secrets.yaml). Policy for it belongs in that manifest or a new first-party chart, not in a vendored template.
+- **`external-secrets`** — the upstream chart `charts.external-secrets.io` (`targetRevision` pinned in the manifest), applied as an ArgoCD `Application` from [`gitops/templates/platform/00-external-secrets.yaml`](../gitops/templates/platform/00-external-secrets.yaml). Policy for it belongs in that manifest or a new first-party chart, not in a vendored template.
 
 Both are currently disabled by default (`vault.enabled: false`, `eso.enabled: false` — see [`gitops/values.yaml`](../gitops/values.yaml)), which reduces today's exposure but does not close the gap: re-enabling them per [ADR-017](./adrs/017-vault-paused-sops-default.md) restores it. [`docs/networking.md`](./networking.md) is the detailed reference for the policy model.
 
@@ -47,14 +47,14 @@ Both are currently disabled by default (`vault.enabled: false`, `eso.enabled: fa
 
 The cluster runs on end-to-end GitOps: ArgoCD as the App-of-Apps, SOPS + age as the default secrets path (Vault paused, not deleted — ADR-017), Tailscale per-app ingress (one device per app), and distributed storage via Longhorn + external RustFS S3. On top of that there's a CI layer that validates every push (`ci.yaml` lint + `security.yaml` Trivy, separate badges) — and nothing it touches deploys: the deploy is pure ArgoCD pull (the former `deploy.yaml` was removed, see [CI/CD](./ci-cd.md)).
 
-**Topology.** The cluster was reduced from 3 workers to 1 node ([ADR-019](./adrs/019-single-node-bare-metal-migration.md)). This repo therefore delivers **pod-level** HA — PDBs, multi-replica stateless workloads, Longhorn snapshots, and off-cluster S3 backups — but **not node-level HA**. Node failure is total downtime: there is no pod redistribution and no Raft quorum. Multi-node HA is a property of the cluster, not of this repository. The cluster now runs single-node bare metal (`aleph`, AlmaLinux 10.2, k3s v1.36.5); the substrate choice is a maintainer concern and is not a v1.0.0 gate.
+**Topology.** The cluster was reduced from 3 workers to 1 node ([ADR-019](./adrs/019-single-node-bare-metal-migration.md)). This repo therefore delivers **pod-level** HA — PDBs, multi-replica stateless workloads, Longhorn snapshots, and off-cluster S3 backups — but **not node-level HA**. Node failure is total downtime: there is no pod redistribution and no Raft quorum. Multi-node HA is a property of the cluster, not of this repository. The cluster now runs single-node bare metal (`aleph`, Debian, k3s v1.36.5); the substrate choice is a maintainer concern and is not a v1.0.0 gate.
 
 **What's already running in CI/CD**, verified directly against `.github/workflows/`:
 - `ci.yaml` validate job: Helm dependency builds, `helm lint` and `helm template` (both prod and dev values), inline-image convention (`validate-images`), secret scan (`detect-secrets` baseline-gated), ShellCheck on the bootstrap scripts, YAML/JSON sanity checks, and `yamllint` (errors block the job; warnings-only pass).
 - `security.yaml` security jobs: Trivy image scans over the dynamically discovered chart images (matrix from rendered manifests) + repo misconfig scan (`scan-config`), SARIF upload to code scanning, weekly cron — fail-closed for digest-pinned first-party images (upstream subchart images advisory).
 - `ci.yaml` (validation) on every push/PR + `security.yaml` (Trivy) on push to `main`/`dev` and weekly cron — no cluster, no credentials.
 - Pre-commit (local mirror of the fast gates): `detect-secrets`, `check-yaml`/`check-json`, `yamllint`, `shellcheck`; `just validate` + `just scan` as local mirrors. <!-- pragma: allowlist secret -->
-- `renovate.json`: weekly updates (Mondays before 5am), with differentiated rules — critical cluster components (Vault, Longhorn, cert-manager) require explicit manual review via labels, while non-critical charts and GitHub Actions are grouped and auto-merged; regex managers also cover hardcoded images and `HELM_VERSION`.
+- `renovate.json`: weekly updates (Mondays before 5am) targeting `main` directly, with a single `dependencies` label — minor/patch updates across all datasources and docker digest bumps on already-pinned refs automerge (grouped into one non-major PR), while majors and Postgres image bumps never automerge and wait for human review; regex managers also cover hardcoded images and `HELM_VERSION`.
 
 That's already a real, guided CI/CD foundation with fail-closed image scanning (pinned images) and secrets detection live — not a full DevSecOps pipeline yet (still missing egress policies for the `argocd` and `external-secrets` workloads, centralized audit logging, and the PSA `restricted` rollout), but not "nothing" either.
 
@@ -72,24 +72,24 @@ The scope for v1.0 is defined as Phases 1 through 4. Items previously labeled "P
 - [x] cert-manager for automated TLS
 - [x] Tailscale operator with secure ingress (no public ports)
 - [x] ArgoCD with custom health checks
-- [x] Longhorn as distributed storage (wave -1)
+- [x] Longhorn as distributed storage
 - [x] Prometheus + Grafana + Loki
-- [x] External RustFS as S3-compatible storage (Loki + Velero buckets)
+- [x] External RustFS as S3-compatible storage (Velero bucket; Loki moved to local filesystem storage in Oct 2026)
 - [x] Architecture Decision Records (ADRs)
 
 ### Phase 2 — Automation & Observability ✅ Complete
 
-- [x] Monitoring stack deployed (Prometheus + Grafana + Loki + Alloy — Alloy `chart 1.14.0` DaemonSet via `discovery.kubernetes` → `loki.source.kubernetes` → `loki.write` to Loki gateway; stateless, RBAC auto-created; replaces Promtail — deprecated)
+- [x] Monitoring stack deployed (Prometheus + Grafana + Loki + Alloy — Alloy DaemonSet (chart version pinned in `platform/monitoring/Chart.yaml`) via `discovery.kubernetes` → `loki.source.kubernetes` → `loki.write` to Loki gateway; stateless, RBAC auto-created; replaces Promtail — deprecated)
 - [x] Dashboards reachable via Tailscale ingress (one device per app, each served at `/` root — ADR-018; Grafana at `https://grafana.lonk-mirfak.ts.net/`, Prometheus at `https://prometheus.lonk-mirfak.ts.net/`; Loki datasource with `X-Scope-OrgID: fake`, Explore + LogQL)
 - [x] CI pipeline — `ci.yaml` (validate job: lint, render, image-convention, secret scan, ShellCheck, sanity checks) + `security.yaml` (Trivy images + misconfig, SARIF, weekly cron); deploys moved to pure ArgoCD pull — former `deploy.yaml` removed (see [CI/CD](./ci-cd.md))
-- [x] Renovate — weekly updates with mandatory manual review for critical components (Vault, Longhorn, cert-manager) and grouped automerge for the rest
+- [x] Renovate — weekly updates targeting `main`; minor/patch and digest bumps automerge for every datasource (one grouped non-major PR), majors and Postgres images require human review
 
 ### Phase 3 — Storage & Scale ✅ Complete
 
 - [x] Longhorn — distributed block storage
 - [x] External RustFS — S3-compatible object storage
-- [x] Loki → RustFS integration for centralized logging (SingleBinary + gateway, bucket `loki`)
-- [x] Velero — **automated backup** (wave 0, S3-compatible RustFS backend, bucket `velero-homelab`, FQDN injected from `gitops/values.yaml`; `daily-full` 18:00 UTC, all namespaces, 7d TTL, Longhorn volumes via FsBackup; subchart `12.2.1` / app `1.18.2`) — deployed and running. Vault is excluded by policy; its hourly protection is the Longhorn `vault-hourly-snapshot` RecurringJob, not a Velero schedule. **Manual restore executed** (immich pilot, Oct 2026) and working after the runbook fixes; the formal drill with RTO/RPO evidence is deferred to v2.0. See [What blocks v1.0.0](#what-blocks-v100).
+- [x] Loki for centralized logging (SingleBinary + gateway; moved from RustFS S3 to filesystem storage on its Longhorn PVC on 2026-10-26 — ADR-024 amendment)
+- [x] Velero — **automated backup** (S3-compatible RustFS backend, bucket `velero-homelab`, FQDN injected from `gitops/values.yaml`; `daily-full` 18:00 UTC, all namespaces, 7d TTL, Longhorn volumes via FsBackup; versions pinned in `platform/velero/Chart.yaml`) — deployed and running. Vault is excluded by policy; its hourly protection is the Longhorn `vault-hourly-snapshot` RecurringJob, not a Velero schedule. **Manual restore executed** (immich pilot, Oct 2026) and working after the runbook fixes; the formal drill with RTO/RPO evidence is deferred to v2.0. See [What blocks v1.0.0](#what-blocks-v100).
 
 ### Phase 4 — Hardening & Developer Experience ✅ Complete
 
@@ -107,7 +107,7 @@ Scope closed for v1.0.0. The Cilium CNI (breaking change at the infrastructure l
 - [x] Status verifier (rerun bootstrap to check cluster health)
 - [x] `just validate` + `just scan` as local mirrors of CI validation (incl. Trivy summary table)
 - [x] Pre-commit fast gates (secrets, yaml/json, yamllint, shellcheck)
-- [x] Real application examples deployed (Homepage digest-pinned dashboard, wave 3 `apps/homepage` + Immich on CloudNativePG, wave 5 `apps/immich` + Nextcloud on CloudNativePG with shared Valkey cache, wave 6 `apps/nextcloud`)
+- [x] Real application examples deployed (Homepage digest-pinned dashboard `apps/homepage` + Immich on CloudNativePG `apps/immich` + Nextcloud on CloudNativePG with shared Valkey cache `apps/nextcloud`)
 
 ---
 
@@ -132,14 +132,14 @@ The manual restore path already works (immich pilot, Oct 2026 — see [`docs/clu
 
 Reduce Tailscale as a single point of trust and cut tailnet sprawl while keeping the current MagicDNS workflow intact. App routing moves to standard Kubernetes Gateway API (`GatewayClass` / `Gateway` / `HTTPRoute`) so swapping the underlying mesh (Tailscale → Netbird or other) later requires no app changes.
 
-**Device inventory — 9 app devices → 1 (plus 1 infra device unchanged):**
+**Device inventory — 10 app devices → 1 (plus 1 infra device unchanged):**
 
 | Tailnet device | Purpose | Today (per-app Ingresses — ADR-018) | After BYOD (v2 — 2 devices) |
 |---|---|---|---|
 | `k8s-nameserver` | Former `DNSConfig` device for MagicDNS `ts.net` → CoreDNS sibling `ts.net:53` (removed with `platform/coredns-patch`, ADR-011 historical) | ❌ removed | — |
 | `rustfs-egress` | `ExternalName` `rustfs.lonk-mirfak.ts.net` for Velero/S3 via Tailscale | ✅ present | ✅ stays (future optional: consolidate via `TCPRoute`; out of scope for v2) |
-| per-app Ingresses | One `Ingress` + device per app, owned by each chart via `tailscaleIngress` values (`argocd`/`grafana`/`prometheus`/`longhorn`/`homepage`/`hubble`/`immich`/`nextcloud`/`collabora`, each at `/` root; orphans in `ts-operator/templates/infra/`, ADR-018; `vault` ships no device while gated off — ADR-017) | ✅ present (9 devices) | 🔀 consolidated — merged into `gateway-envoy` |
-| `gateway-envoy` | Envoy Gateway `LoadBalancer` with `loadBalancerClass: tailscale` (BYOD) | — | ✅ **single device** serving all 9 app hostnames |
+| per-app Ingresses | One `Ingress` + device per app, owned by each chart via `tailscaleIngress` values (`argocd`/`grafana`/`prometheus`/`longhorn`/`homepage`/`hubble`/`immich`/`nextcloud`/`collabora`/`rancher`, each at `/` root; orphans in `ts-operator/templates/infra/`, ADR-018; `vault` ships no device while gated off — ADR-017) | ✅ present (10 devices) | 🔀 consolidated — merged into `gateway-envoy` |
+| `gateway-envoy` | Envoy Gateway `LoadBalancer` with `loadBalancerClass: tailscale` (BYOD) | — | ✅ **single device** serving all 10 app hostnames |
 
 > Operator itself is control-plane only and not counted. `k8s-nameserver`/`DNSConfig` removed with `coredns-patch`; `rustfs-egress` is unchanged in v2.
 
@@ -188,7 +188,7 @@ Reduce Tailscale as a single point of trust and cut tailnet sprawl while keeping
 ### Supply chain & image security
 
 - Supply chain hardening — chart signing, SBOM, dependency scanning
-- Trivy Operator via ArgoCD (`trivy-system`, automated sync, `ignoreUnfixed: true`) — ✅ chart + Application added (`platform/trivy-operator`, wave 3); continuous in-cluster scanning every 6h, results as CRDs integrated with Prometheus; complements CI-time `Security` workflow
+- Trivy Operator via ArgoCD (`trivy-system`, automated sync, `ignoreUnfixed: true`) — ✅ chart + Application added (`platform/trivy-operator`); continuous in-cluster scanning every 6h, results as CRDs integrated with Prometheus; complements CI-time `Security` workflow
 
 ### Automation
 
@@ -214,12 +214,12 @@ Reduce Tailscale as a single point of trust and cut tailnet sprawl while keeping
 - [x] Zero-trust ingress via Tailscale
 - [x] Longhorn + RustFS (external S3)
 - [x] Prometheus + Grafana + Loki + Alloy (DaemonSet log collector)
-- [x] Velero — **automated backup** (Wave 0, RustFS S3 `velero-homelab`, chart `12.2.1` / app `1.18.2`)
+- [x] Velero — **automated backup** (RustFS S3 `velero-homelab`)
 - [x] Cilium CNI (eBPF, Gateway API, CiliumNetworkPolicy) — Cilium 1.20.1 + Gateway API 1.2.3 (ADR-014)
 - [x] Validation CI (GitHub Actions)
 - [x] Git secrets gate — `detect-secrets` hook + baseline + CI step
 - [x] Trivy in CI (fail-closed `Security` workflow for digest-pinned images; deployment remains ArgoCD pull) + advisory misconfig scans, SARIF
-- [x] Real application examples (Homepage digest-pinned, wave 3 `apps/homepage`; Immich on CloudNativePG, wave 5; Nextcloud on CloudNativePG + shared Valkey, wave 6)
+- [x] Real application examples (Homepage digest-pinned `apps/homepage`; Immich on CloudNativePG `apps/immich`; Nextcloud on CloudNativePG + shared Valkey `apps/nextcloud`)
 - [x] Architecture Decision Records
 
 **Built but paused — not v1.0.0 deliverables:**

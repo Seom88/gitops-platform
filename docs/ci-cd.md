@@ -63,7 +63,7 @@ One-time bootstrap and any repair richer than Argo's self-heal need the admin ku
 
 1. `just secrets-apply` — SOPS + operator OAuth + Velero fallback from `.env` (single credential source, gitignored).
 2. Install ArgoCD itself (prerequisite — ArgoCD bootstrap owns it, not this repo's charts).
-3. `just init-prod` → `./bootstrap/init-gitops.sh prod` — ensures credentials, installs the App-of-Apps, wave-0 Longhorn CSI gate, status checks. Idempotent; rerun to verify status. For dev: `just init-dev` (`values-dev.yaml`, targetRevision `dev` branch).
+3. `just init-prod` → `./bootstrap/init-gitops.sh prod` — ensures credentials, installs the App-of-Apps, Longhorn CSI gate, status checks. Idempotent; rerun to verify status. For dev: `just init-dev` (`values-dev.yaml`, targetRevision `dev` branch).
 4. `bootstrap/init-sops.sh` runs inside `just secrets-apply`; on a bare cluster it seeds namespaces + decrypted secrets.
 
 For forks: nothing cluster-side to configure. The only GitHub-side assets remain the repo vars consumed by CI (none cluster-related) and — once Vault returns with the external-secrets recovery system — secret seeding moves in-cluster and the SOPS story ends (see ADR-017, Vault paused not deleted).
@@ -75,7 +75,7 @@ For forks: nothing cluster-side to configure. The only GitHub-side assets remain
 | `force_reapply` manual dispatch | `just init-prod-force` |
 | CI status/diagnostics run | `just init-prod` (idempotent rerun) or `just status-cluster` |
 | Auto-apply on secret rotation | `just secrets-apply` (reapplies + rollout-restarts the operator — see `scripts/tailscale-secret.sh`) |
-| Tailnet connectivity from runners | Gone — runners never join the tailnet; `tag:cicd` releases can be reclaimed in the Tailscale admin console |
+| Tailnet connectivity from runners | Gone — runners never join the tailnet |
 
 ### `ci.yaml` — Validate (fast feedback, no cluster)
 
@@ -92,7 +92,7 @@ permissions:
   contents: read
 
 env:
-  HELM_VERSION: v4.3.3
+  HELM_VERSION: # Renovate-pinned — see .github/workflows/
 
 jobs:
   validate:
@@ -102,29 +102,38 @@ jobs:
 
 | Step | What it does |
 |------|--------------|
-| `checkout` | `actions/checkout@v7` `persist-credentials: false` |
+| `checkout` | `actions/checkout` `persist-credentials: false` |
 | `setup python deps` | Throwaway venv with `pyyaml`, exposed to later steps via `GITHUB_PATH` — ubuntu-latest ships no PyYAML and `check-yaml.sh`/`check-app-contracts.sh` need it |
-| `secret scan` | `scripts/check-secrets.sh` — `detect-secrets==1.5.0` in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
-| `setup-helm` | `azure/setup-helm@v5` `version: v4.3.3` |
+| `secret scan` | `scripts/check-secrets.sh` — `detect-secrets` (pinned in the script) in a throwaway venv (system Python is externally managed), `detect-secrets-hook --baseline .secrets.baseline` — fail on new secrets, never auto-updates |
+| `setup-helm` | `azure/setup-helm`, version from `HELM_VERSION` in the workflow |
 | `helm dependency build (gitops)` | `helm dependency build gitops` (no-op if no deps) |
-| `helm dependency build (platform charts)` | `helm repo add` longhorn/grafana/prometheus-community/tailscale/hashicorp + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
+| `helm dependency build (platform charts)` | `helm repo add` for every repo registered in `scripts/helm-repos.sh` + `helm repo update`; loop `platform/*/` → `helm dependency update/build` |
 | `lint gitops (prod)` | `helm lint gitops -f gitops/values.yaml` |
 | `lint gitops (dev)` | `helm lint gitops -f gitops/values-dev.yaml` |
 | `render gitops (prod) — empty check` | `helm template gitops gitops -f gitops/values.yaml > /tmp/gitops-prod.yaml` + `test -s` + `wc -l` + `grep -c '^---'` + `head -n 80` |
 | `render gitops (dev) — empty check` | `helm template gitops gitops -f gitops/values-dev.yaml > /tmp/gitops-dev.yaml` + `test -s` |
 | `lint platform charts` | Loop `platform/*/` with `Chart.yaml` → `helm lint "$dir"` (fail aggregated via `failed` flag) |
-| `clean-checkout render matrix` | `scripts/check-render-matrix.sh ref:HEAD` — archives the committed tree to a temp dir (no gitignored `charts/`; immune to lock mutations from earlier CI steps), runs lock-exact `helm dependency build` (fails on `Chart.yaml`↔`Chart.lock` drift or a missing lockfile) and `helm template` for every `apps/*` + `platform/*` chart, so vendored-dependency-only passes fail here instead of in production |
+| `clean-checkout render matrix` | `scripts/check-render-matrix.sh ref:HEAD` — archives the committed tree to a temp dir (no gitignored `charts/`; immune to lock mutations from earlier CI steps), runs lock-exact `helm dependency build` (fails on `Chart.yaml`↔`Chart.lock` drift or a missing lockfile) and `helm template` for every `apps/*` + `platform/*` chart, so vendored-dependency-only passes fail here instead of in production. Every render (default + `values-dev`) is also structurally validated: docs carry apiVersion/kind/metadata.name, no unrendered Helm syntax, every container has an image; for `apps/*` charts additionally Service selectors match a pod template and StatefulSet/Ingress service references resolve within the render (platform charts front operator/system pods by design, so cross-references are not same-render invariants there) |
 | `kepler policy` | `scripts/check-kepler-policy.sh` — asserts apiserver/kubelet/probe/scrape flows in the rendered kepler policies |
 | `policy pairs` | `scripts/check-policy-pairs.sh` — discovers every chart with `ciliumNetworkPolicy.ingress.scrape.enabled` and asserts its scrape ports are covered by monitoring's `clusterPorts` egress |
-| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — 24 scripts: 3 bootstrap (init-gitops, init-sops, bootstrap-vault) + `scripts/*.sh` + `.devcontainer/scripts/*.sh` |
-| `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`) |
+| `shellcheck` | Install `shellcheck` if missing, then `./scripts/shellcheck-check.sh` — every shell script: `bootstrap/*.sh`, `platform/vault/scripts/bootstrap-vault.sh`, `scripts/*.sh` + `.devcontainer/scripts/*.sh` |
+| `yaml sanity` | `python3` + `yaml.safe_load_all` over `**/*.yaml` skipping `/templates/` `/charts/` `platform/longhorn/charts/` and Go templates (`{{`/`{%`); soft-skips locally when PyYAML is not installed (CI installs it in a throwaway venv) |
 | `inline image convention` | `scripts/check-inline-images.sh` — fail on split `repository:` + `tag:` blocks in `values*.yaml` (invisible to Renovate Manager 1) |
 | `json sanity` | `python3 -m json.tool` over `**/*.json` skipping `charts/.git/node_modules`; warn if `renovate.json` missing |
 | `renovate config validation` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` (schema, option names, config migrations) |
 | `per-app contracts` | `scripts/check-app-contracts.sh` — every app contract renders cleanly from a pristine copy + upgrade guard present |
+| `devcontainer env` | `scripts/check-container-env.sh` — selective `.env` forwarding allowlist contract (ADR-026): exact key set, host-only `DEVCONTAINER_*`/unknown exclusions, missing-`.env` behavior, mode 600 |
+| `sops placement` | `scripts/check-sops.sh` — every `*.enc.yaml` matches a `.sops.yaml` creation_rule and lives under `<chart>/sops/` (never `templates/`); single age recipient across rules |
+| `validate parity` | `scripts/check-validate-parity.sh` — CI validate scripts == `just validate` aggregate == the sub-recipe list in this doc; every documented `just <recipe>` name exists in the justfile |
+| `image discovery` | `scripts/check-discover-images.sh` — stubbed-helm contract for the Trivy feed: usage guard, `image:`/`imageName:` extraction, skip-on-render-failure, fail-closed pinned set (repo-authored digest pins only) |
+| `tailscale secret` | `scripts/check-tailscale-secret.sh` — stubbed-kubectl contract: missing/placeholder credentials skip with zero cluster calls; valid credentials apply `operator-oauth` and restart with the primary→fallback deployment logic |
+| `init-sops` | `scripts/check-init-sops.sh` — stubbed aws/sops/kubectl contract: env guards fail closed before any call, `templates/` placement aborts before decrypt, velero-first ordering + namespace ensure + age-key cleanup |
+| `contract negatives` | `scripts/check-contract-negatives.sh` — mutated contract copies (unknown key, app/stem mismatch, wrong types, comma needles, non-token paths) must be rejected with their messages, anchored by a green baseline via `CONTRACTS_DIR` |
+| `dev-kubeconfig guards` | `scripts/check-dev-kubeconfig.sh` — early security guards with `env -i` + scratch HOME (no cluster): refuses outside a git checkout and when the staging dir resolves inside the repo tree |
+| `render negatives` | `scripts/check-render-validator-negatives.sh` — mutated fixture renders (missing name/image, unrendered Helm syntax, selector typo, dangling Ingress defaultBackend/StatefulSet refs) must be rejected by `scripts/render-validate.py`; platform exemption + PrometheusRule `{{ }}` carve-out pinned as passes |
 | `yamllint` | `yamllint -c .yamllint.yaml gitops/ platform/ bootstrap/` (preinstalled on the runner; templates ignored, `helm lint` owns them); errors block the job, warnings-only pass — no `continue-on-error` |
 
-Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`.
+Local equivalent: `just validate` (same checks, no creds; render runs before platform so `helm dependency update` lock mutations cannot mask drift). Sub-recipes: `just validate-gitops`, `just validate-render`, `just validate-platform`, `just validate-secrets`, `just validate-scripts`, `just validate-images`, `just validate-yaml`, `just validate-json`, `just validate-renovate`, `just validate-kepler`, `just validate-policy-pairs`, `just validate-contracts`, `just validate-container-env`, `just validate-sops`, `just validate-parity`, `just validate-discover-images`, `just validate-tailscale-secret`, `just validate-init-sops`, `just validate-contract-negatives`, `just validate-dev-kubeconfig`, `just validate-render-negatives`.
 
 ### `security.yaml` — Security jobs (Trivy scans, no cluster)
 
@@ -133,7 +142,7 @@ Triggers: `push` + weekly cron (`0 4 * * 1`, Mondays 04:00 UTC) + `workflow_disp
 | Job | What it does |
 |-----|--------------|
 | `discover` | Renders every chart (`platform/*/` + `apps/*/`, same repo/dependency prep as Validate, `s3.tailnetFqdn=s3-validate.invalid` for Velero) and collects the unique `image:`/`imageName:` refs into a JSON array output (`images`) — no hardcoded list, so Renovate bumps are scanned automatically; a second output (`pinned`) holds the digest-pinned first-party subset that gates fail-closed (matched by repo prefix, so tag/digest bumps keep flowing into the gate). The `image:` matcher also covers `- image:` list-item form (initContainers) and `imageName:` (CNPG Postgres images). The source grep additionally parses one-line inline maps (`image: { repository: X, tag: T })` so charts that cannot render in CI still contribute their values-declared images — those entries may duplicate their rendered counterpart (e.g. `library/nextcloud` alongside `docker.io/library/nextcloud`); Trivy resolves both to the same image |
-| `trivy-images` | [`aquasecurity/trivy-action@v0.36.0`](https://github.com/aquasecurity/trivy-action) matrix over `fromJson(needs.discover.outputs.images)` with `scanners: vuln`, `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, and a dynamic `exit-code` (`1` only when the exact ref is in `pinned`; `0` otherwise) — per image a visible `table` scan plus a `sarif` scan uploaded via `github/codeql-action/upload-sarif@v4` (`if: always()`, `category: trivy-<sanitized-name>`). Pinned refs use `continue-on-error: false`; advisory refs still report table and SARIF findings but use `exit 0` and `continue-on-error: true`. The job checks out the repo so Trivy applies `.trivyignore` |
+| `trivy-images` | [`aquasecurity/trivy-action`](https://github.com/aquasecurity/trivy-action) matrix over `fromJson(needs.discover.outputs.images)` with `scanners: vuln`, `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, and a dynamic `exit-code` (`1` only when the exact ref is in `pinned`; `0` otherwise) — per image a visible `table` scan plus a `sarif` scan uploaded via `github/codeql-action/upload-sarif` (`if: always()`, `category: trivy-<sanitized-name>`). Pinned refs use `continue-on-error: false`; advisory refs still report table and SARIF findings but use `exit 0` and `continue-on-error: true`. The job checks out the repo so Trivy applies `.trivyignore` |
 | `trivy-config` | `scan-type: config`, `scan-ref: .` → `trivy-config.sarif` + SARIF upload — complements the PSA restricted policy (v2) |
 
 All jobs run with `permissions: contents: read` + `security-events: write` (least privilege for SARIF upload). Digest-pinned first-party images (homepage, kubectl jobs, velero plugin, aws-cli bucket-init, nextcloud app — digest travels inside the tag) block the workflow on HIGH/CRITICAL findings outside `.trivyignore`; upstream subchart images are advisory (`continue-on-error: true`) because only upstream releases fix them — they stay pinned transitively via `Chart.lock` and are re-scanned weekly. Image names contain `/` and `:`, so the SARIF filename is derived in bash (`safe=${IMAGE//[:\/]/_}`). A chart that fails to render is skipped with a warning instead of breaking discovery; empty discovery fails loudly rather than passing vacuously. Consciously accepted CVEs go in `.trivyignore` (one per line, with justification and review date).
@@ -155,17 +164,17 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | Clean-checkout render | `scripts/check-render-matrix.sh` — every `apps/*` + `platform/*` chart rendered from a pristine tree (no vendored `charts/`, lock-exact `dependency build`; CI uses `ref:HEAD`) | `ci.yaml`, `just validate-render` |
 | Cilium policy pairs | Scrape ingress ports ⊆ monitoring `clusterPorts`, consumers auto-discovered from values | `ci.yaml`, `just validate-policy-pairs` |
 | Kepler policy completeness | apiserver 443/6443, kubelet 10250, probe + scrape ports present in the render | `ci.yaml`, `just validate-kepler` |
-| Helm dependencies | `helm dependency build/update gitops` + `platform/*/` (with `helm repo add` for 6 repos) | `ci.yaml`, `just validate-platform`, `just helm-deps` |
-| Shell lint | `scripts/shellcheck-check.sh` — 24 scripts (3 bootstrap incl. `init-sops.sh`, `scripts/*.sh`, `.devcontainer/scripts/*.sh`) | `ci.yaml`, `just validate-scripts` |
+| Helm dependencies | `helm dependency build/update gitops` + `platform/*/` (with `helm repo add` for every repo in `scripts/helm-repos.sh`) | `ci.yaml`, `just validate-platform`, `just helm-deps` |
+| Shell lint | `scripts/shellcheck-check.sh` — every shell script (`bootstrap/*.sh` incl. `init-sops.sh`, `scripts/*.sh`, `.devcontainer/scripts/*.sh`; soft-skips locally when shellcheck is absent, strict in CI) | `ci.yaml`, `just validate-scripts` |
 | YAML syntax | `PyYAML safe_load_all` (Helm templates skipped) + `.yamllint.yaml` | `ci.yaml`, `just validate-yaml` |
 | JSON syntax | `python3 -m json.tool` over `**/*.json` | `ci.yaml`, `just validate-json` |
 | Inline image convention | No split `repository:` blocks in `values*.yaml` (Renovate-manager-1 invisible) | `ci.yaml` (`validate-images`), `just validate-images`, pre-commit hook |
 | Secret scan | `scripts/check-secrets.sh` — `detect-secrets-hook --baseline .secrets.baseline` in a throwaway venv (fail on new) | `ci.yaml`, `just validate-secrets`, `.pre-commit-config.yaml` |
-| Image scan | `trivy-action@v0.36.0`, `HIGH,CRITICAL` + SARIF (fail-closed for pinned images, advisory for upstream) | `security.yaml`, `just scan`, `.trivyignore` |
+| Image scan | `trivy-action`, `HIGH,CRITICAL` + SARIF (fail-closed for pinned images, advisory for upstream) | `security.yaml`, `just scan`, `.trivyignore` |
 | Config scan | `scan-type: config`, misconfig SARIF | `security.yaml`, `just scan-config` |
 | Renovate config validation | `renovate-config-validator renovate.json --no-global` — schema, option names, config migrations | `ci.yaml`, `just validate-renovate` |
 | App contracts | Every app contract renders cleanly from a pristine copy + upgrade guard present | `ci.yaml`, `just validate-contracts` |
-| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts) | `justfile` |
+| Full local CI | `just validate` (gitops + render + platform + secrets + scripts + images + yaml + json + renovate + kepler-policy + policy-pairs + contracts + container-env + sops + parity + discover-images + tailscale-secret + init-sops + contract-negatives + dev-kubeconfig + render-negatives) | `justfile` |
 | Hardened inputs | `helm lint` strict, `null` guards in bootstrap, CSI wait gate before Vault | [Getting Started](./getting-started.md), `bootstrap/init-gitops.sh` |
 
 ## Justfile
@@ -179,20 +188,20 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 | `init-dev` | `./bootstrap/init-gitops.sh dev` — same with `gitops/values-dev.yaml` |
 | `init-dev-force` | `./bootstrap/init-gitops.sh dev --force` |
 | `vault-init` | `./platform/vault/scripts/bootstrap-vault.sh` — init + unseal only (per-service config via PostSync Jobs) |
-| `pf-argocd` | `kubectl port-forward svc/argocd-server -n argocd 8080:443` |
+| `pf-argocd` | `kubectl port-forward svc/argocd-server -n argocd 8080:80` |
 | `pf-vault` | `kubectl port-forward svc/vault -n vault 8200:8200` |
 | `pf-prometheus` | `kubectl port-forward svc/prometheus-kube-prometheus-prometheus -n monitoring 9090:9090` |
 | `pf-grafana` | `kubectl port-forward svc/prometheus-grafana -n monitoring 3000:80` |
 | `argocd-password` | `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | `vault-token` | Derive `vault-unseal-keys` secret name from pod label `app.kubernetes.io/instance` + `kubectl get secret ... -o jsonpath='{.data.root-token}' \| base64 -d` |
-| `status` | `kubectl get nodes -o wide` + `kubectl get pods -n argocd/vault/monitoring` |
+| `status-cluster` | `kubectl get nodes -o wide` + `kubectl get pods -n argocd/vault/monitoring` |
 | `validate` | Runs all local validations (`validate-gitops` + `validate-render` + `validate-platform` + `validate-secrets` + `validate-scripts` + `validate-images` + `validate-yaml` + `validate-json` + `validate-renovate` + `validate-kepler` + `validate-policy-pairs` + `validate-contracts`) — mirrors `ci.yaml` validate job; render before platform so lock mutations cannot mask drift |
 | `validate-gitops` | `helm dependency build` + `helm lint` prod/dev + `helm template` prod/dev empty check |
-| `validate-platform` | `helm repo add` (6 repos) + `helm dependency update/build` + `helm lint` per `platform/*/` |
+| `validate-platform` | `helm repo add` (every repo in `scripts/helm-repos.sh`) + `helm dependency update/build` + `helm lint` per `platform/*/` |
 | `validate-render` | Render every `apps/*` + `platform/*` chart from a pristine temp tree (no gitignored `charts/`); catches clean-checkout-only failures |
 | `validate-kepler` | Assert kepler apiserver/kubelet/probe/scrape flows in the rendered policies |
 | `validate-policy-pairs` | Auto-discover scrape consumers and assert their ports ⊆ monitoring `clusterPorts` |
-| `validate-scripts` | `shellcheck` over 24 scripts — 3 bootstrap (incl. `init-sops.sh`), `scripts/*.sh`, `.devcontainer/scripts/*.sh` (soft-fail if missing) |
+| `validate-scripts` | `shellcheck` over every shell script — `bootstrap/*.sh` (incl. `init-sops.sh`), `scripts/*.sh`, `.devcontainer/scripts/*.sh` (soft-skips if shellcheck is missing locally; strict in CI via `SCRIPTS_STRICT=1`) |
 | `validate-secrets` | `scripts/check-secrets.sh` — detect-secrets in a throwaway venv, baseline-gated |
 | `validate-renovate` | `scripts/check-renovate.sh` — `renovate-config-validator renovate.json --no-global` |
 | `validate-contracts` | `scripts/check-app-contracts.sh` — clean render + upgrade guard per app contract |
@@ -214,12 +223,12 @@ Local equivalent: `just scan` (same discovery loop + `HIGH,CRITICAL` table summa
 
 | Rule | Update types | Automerge |
 |------|--------------|-----------|
-| minor/patch — **all datasources** (docker images, helm charts, GitHub Actions, regex managers) | minor, patch | `true` after 3 days (grouped for Helm/Actions) |
+| minor/patch — **all datasources** (docker images, helm charts, GitHub Actions, regex managers) | minor, patch | `true` after 3 days (single grouped PR: `all non-major updates`) |
 | docker digest bumps on already-pinned refs (`tag@sha256:…` → new bits) | digest | `true` (`minimumReleaseAge: null`, since `timestamp-required` would stall them) |
 | Majors — everything | major | `false` (manual review, review the PR before merging) |
 | Postgres (`ghcr.io/cloudnative-pg/postgresql`) | any | `false` (every bump restarts the DB pods) |
-| Helm charts | minor/patch/major, grouped (`helm charts`) | automerge inherits the minor/patch rule — there are no per-chart automerge exclusions (vault/longhorn/cert-manager included) |
-| GitHub Actions | minor/patch/major, grouped | automerge inherits the minor/patch rule |
+| Helm charts | minor/patch/major | automerge inherits the minor/patch rule as part of the single `all non-major updates` group — there are no per-chart automerge exclusions (vault/longhorn/cert-manager included); majors still never automerge |
+| GitHub Actions | minor/patch/major | automerge inherits the minor/patch rule as part of the same single non-major group |
 
 Effects to be aware of: an automerged minor/patch helm chart deploys to prod via ArgoCD at merge time — `minimumReleaseAge: 3 days` is the only incubation. Digest bumps can merge without waiting (digest ≠ minor/patch, and no reliable `releaseTimestamp` exists). If a helm release burns you, pin the offender with one `packageRules` entry (`matchPackageNames` + `automerge: false`) or revert the commit.
 
@@ -227,7 +236,7 @@ Regex managers cover hardcoded `image:` lines (`platform/*/templates`, `apps/*/t
 
 ## Velero bootstrap
 
-Velero lives outside Vault/ESO (chicken-egg: it backs up Vault). Credentials come primarily from SOPS (`platform/velero/sops/cloud-credentials.enc.yaml`, dedicated keys — see [Velero](./cluster-recovery.md) and [RustFS IAM](./rustfs-iam.md)), applied by `bootstrap/init-sops.sh`. `bootstrap/init-gitops.sh:ensureVeleroCredentials()` only creates an ephemeral `Secret velero/cloud-credentials` from `AWS_*` when the Secret is missing (`.env` / shell env — the same S3 creds used for the SOPS age-key fetch). The chart consumes it via `credentials.existingSecret: cloud-credentials` and a `Job velero-bucket-init` creates the `velero-homelab` bucket idempotently: ArgoCD `Sync` hook at sync-wave `0` with `hook-weight: "-1"`, so it runs first *within* wave `0` (ahead of the chart's own resources, which have no hook-weight) and never blocks itself.
+Velero lives outside Vault/ESO (chicken-egg: it backs up Vault). Credentials come primarily from SOPS (`platform/velero/sops/cloud-credentials.enc.yaml`, dedicated keys — see [Velero](./cluster-recovery.md) and [RustFS IAM](./rustfs-iam.md)), applied by `bootstrap/init-sops.sh`. `bootstrap/init-gitops.sh:ensureVeleroCredentials()` only creates an ephemeral `Secret velero/cloud-credentials` from `AWS_*` when the Secret is missing (`.env` / shell env — the same S3 creds used for the SOPS age-key fetch). The chart consumes it via `credentials.existingSecret: cloud-credentials` and a `Job velero-bucket-init` creates the `velero-homelab` bucket idempotently: ArgoCD `Sync` hook (see `platform/velero/templates/job-bucket-init.yaml`), so it runs ahead of the chart's own resources and never blocks itself.
 
 Details, bucket creation, verification, and troubleshooting: **[Velero →](./cluster-recovery.md)**.
 

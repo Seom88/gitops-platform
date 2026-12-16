@@ -1,5 +1,5 @@
 # Nextcloud on Kubernetes — homelab wiring (Seom88).
-# Upstream chart: nextcloud/nextcloud 9.4.1 (appVersion 35.0.2), apache flavor.
+# Upstream chart: nextcloud/nextcloud 9.4.6 (appVersion 35.0.4-apache), apache flavor.
 # DB: CloudNativePG (initdb; recovery branch templated but gated off) — ADR-022.
 # Cache/locking: shared platform/valkey on redis dbindex 1 (ADR-021).
 # Exposure: per-app Tailscale Ingress (ADR-018) — templates/tailscale-ingress.yaml.

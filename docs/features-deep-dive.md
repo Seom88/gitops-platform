@@ -91,7 +91,7 @@ open https://prometheus.lonk-mirfak.ts.net/
 
 ### Key Files
 
-- Operator deployment: [`platform/ts-operator/Chart.yaml`](../platform/ts-operator/Chart.yaml) (wave `-2`)
+- Operator deployment: [`platform/ts-operator/Chart.yaml`](../platform/ts-operator/Chart.yaml)
 - Per-app Ingresses: each chart renders its own `tailscale-ingress.yaml` (one Ingress + device per app)
   - `homepage`, `monitoring` (`grafana` + `prometheus`), `longhorn`, `immich`, `nextcloud` (+ `collabora` from the bundled CODE subchart) — hostnames via `tailscaleIngress` values (`-dev` in dev)
   - Orphans (`argocd`, `hubble`) ship from [`platform/ts-operator/templates/infra/`](../platform/ts-operator/templates/infra/)
@@ -106,7 +106,7 @@ open https://prometheus.lonk-mirfak.ts.net/
 
 **Cilium CNI (`v1.20.1`) + Gateway API `v1.2.3` with Identity-Aware NetworkPolicies**:
 - **eBPF Kube-Proxy Replacement (strict)** — Service routing and load-balancing in kernel space without iptables; `socketLB: hostNamespaceOnly`, `cgroup.hostRoot: /sys/fs/cgroup`.
-- **Identity-Based Segmentation** — Fine-grained `CiliumNetworkPolicy` (`cilium.io/v2`) across the 11 charts that render policies (`vault`, `velero`, `longhorn`, `monitoring`, `trivy-operator`, `ts-operator`, `valkey`, `kepler`, `homepage`, `immich`, `nextcloud` — see the [policy coverage table](./roadmap.md#policy-coverage-adr-014)); gated by `ciliumNetworkPolicy.enabled=true`.
+- **Identity-Based Segmentation** — Fine-grained `CiliumNetworkPolicy` (`cilium.io/v2`) across the 12 charts that render policies (`vault`, `velero`, `longhorn`, `monitoring`, `trivy-operator`, `ts-operator`, `valkey`, `kepler`, `rancher`, `homepage`, `immich`, `nextcloud` — see the [policy coverage table](./roadmap.md#policy-coverage-adr-014)); gated by `ciliumNetworkPolicy.enabled=true`.
 - **L7 DNS Visibility & Scoping** — Egress DNS restricted to `kube-system/k8s-app=kube-dns` on UDP/TCP 53 with Cilium L7 DNS rules (`toFQDNs.matchPattern: "*"` + `rules.dns`), blocking DNS-based exfiltration while allowing MagicDNS (`*.ts.net`).
 - **Zero-Trust Default Posture** — `endpointSelector: {}` default-deny per namespace; explicit allows for intra-namespace, kube-apiserver (443/6443), and Hubble relay (4244/4245).
 - **Observability Integration** — Hubble relay whitelisted (`ports 4244/4245`) for real-time flow tracing (`hubble observe`).
@@ -120,12 +120,12 @@ open https://prometheus.lonk-mirfak.ts.net/
    - `allow-ingress` — intra-namespace and `toEntities: {host, remote-node, kube-apiserver}` + `health` probes.
 3. **Identity & DNS Details** — Cilium assigns cryptographic endpoint identities (not volatile Pod IPs). Egress uses `toFQDNs` + `rules.dns` for FQDN-aware filtering and `toEntities` (`host`, `remote-node`, `kube-apiserver`) for node-level probes. `kube-apiserver` entity covers the API server regardless of IP.
 4. **Hubble Observability** — Hubble parses eBPF flow events. Relay listens on `4244` (gRPC) and `4245` (Hubble UI/health); policies whitelist these ports. Verify flows with `hubble observe -n <ns> --follow` or `hubble observe --verdict DROPPED` to debug silent drops. UI exposed via its own per-chart Ingress at `https://hubble.lonk-mirfak.ts.net` (see ADR-014).
-5. **Operational Notes** — New inter-service traffic must be added explicitly to the caller's `cilium-networkpolicies.yaml`. Storage data planes (Longhorn 9500/8000/8500-8503) stay unrestricted intra-namespace to avoid attachment deadlocks on ephemeral ports (ADR-014 storage invariant). Renovate automerges Cilium/Gateway API patch updates; Cilium major bumps require manual review.
+5. **Operational Notes** — New inter-service traffic must be added explicitly to the caller's `cilium-networkpolicies.yaml`. Storage data planes (Longhorn 9500/8000/8500-8503) stay unrestricted intra-namespace to avoid attachment deadlocks on ephemeral ports (ADR-014 storage invariant). Renovate automerges Cilium/Gateway API minor/patch updates like every other datasource; major bumps (Cilium included) never automerge and require manual review.
 
 ### Key Files
 
 - Fallback (non-Cilium clusters): `platform/*/templates/networkpolicy.yaml` (`networking.k8s.io/v1`) — retained for non-Cilium clusters, not enforced when Cilium is active
-- Cilium (enforced): `platform/*/templates/cilium-networkpolicies.yaml` + `apps/*/templates/` (11 charts, including kepler's singular `cilium-networkpolicy.yaml`; gated by `ciliumNetworkPolicy.enabled=true`) + `*/values.yaml` (`ciliumNetworkPolicy.enabled: true` default)
+- Cilium (enforced): `platform/*/templates/cilium-networkpolicies.yaml` + `apps/*/templates/` (12 charts, including kepler's singular `cilium-networkpolicy.yaml`; gated by `ciliumNetworkPolicy.enabled=true`) + `*/values.yaml` (`ciliumNetworkPolicy.enabled: true` default)
 - ADRs: [ADR-014: Cilium CNI and Identity-Aware NetworkPolicies](./adrs/014-cilium-cni-and-identity-networkpolicies.md) · [Networking guide](./networking.md)
 
 ---
@@ -159,38 +159,16 @@ GitOps ensures:
 
 ### App Dependency Graph
 
-```
-Wave -2 (Healthy required):
-  └── ts-operator          ← Must be healthy; gates every later wave; owns orphan argocd/hubble Ingresses
+Sync ordering lives in the manifests — [`gitops/templates/platform/`](../gitops/templates/platform/) and [`gitops/templates/apps/`](../gitops/templates/apps/): each file is prefixed with its wave and carries the `argocd.argoproj.io/sync-wave` annotation + `wave-policy` label. What matters operationally:
 
-Wave -1 (Healthy required):
-  ├── cert-manager   ← Must be ready
-  ├── cloudnative-pg ← PostgreSQL operator before any app Cluster
-  └── longhorn       ← Must be healthy + CSI-gated
-
-Wave 0 (Healthy required):
-  ├── external-secrets ← Must be ready
-  └── velero           ← Backup; bucket-init hook waits for ts.net DNS; NPs scope egress to velero only
-
-Wave 1 (Healthy required):
-  └── vault          ← Depends on wave 0 (paused by default — ADR-017; SOPS is the live secrets path)
-
-Wave 2 (Healthy required):
-  └── valkey         ← Shared cache service (namespace valkey); consumed by immich (redis db 0, Bull queues) and nextcloud (redis db 1, cache + locking) over valkey.valkey.svc.cluster.local
-
-Wave 3 (Sync-only):
-  ├── monitoring     ← Prometheus + Grafana + Loki (external RustFS S3) + Alloy DaemonSet (stateless, RBAC auto); owns grafana/prometheus Ingresses
-  ├── trivy-operator ← In-cluster scan every 6h (CRDs + Prometheus metrics); complements CI-time Trivy
-  └── homepage       ← User app (dashboard); `myDomain` suffix for links only
-
-Wave 5 (Sync-only):
-  └── immich         ← User app on CloudNativePG (library 30Gi×2, DB 3Gi×2) + shared valkey
-
-Wave 6 (Sync-only):
-  └── nextcloud      ← User app on CloudNativePG (data 50Gi longhorn-encrypted, DB 3Gi×2) + shared valkey (redis db 1); ingresses nextcloud.lonk-mirfak.ts.net + collabora.lonk-mirfak.ts.net (CODE editor, dedicated hostname per ADR-023)
-
-No `ts-ingress` chart — deleted; each chart owns its per-app Tailscale Ingress (ADR-018 + consolidation amendment).
-```
+- **ts-operator** — healthy gate for everything behind it; owns the orphan argocd/hubble Ingresses
+- **cert-manager / cloudnative-pg** — must be ready before apps; **Longhorn** — healthy + CSI-gated before the data layer
+- **external-secrets / velero** — velero's bucket-init hook waits for ts.net DNS; NetworkPolicies scope egress to velero only
+- **vault** — paused by default (ADR-017; SOPS is the live secrets path)
+- **valkey** — shared cache consumed by immich (redis db 0, Bull queues) and nextcloud (redis db 1, cache + locking) over `valkey.valkey.svc.cluster.local`
+- **monitoring** — Prometheus + Grafana + Loki (filesystem storage on its Longhorn PVC) + Alloy DaemonSet; owns grafana/prometheus Ingresses · **trivy-operator** — in-cluster scan every 6h, complements CI-time Trivy · **rancher** — local cluster management plane in `cattle-system` (ArgoCD stays the deploy engine, ADR-027) · **homepage** — dashboard
+- **immich / nextcloud** — on CloudNativePG + shared valkey; nextcloud adds collabora (CODE editor, dedicated hostname, ADR-023)
+- No `ts-ingress` chart — each chart owns its per-app Tailscale Ingress (ADR-018 + consolidation amendment)
 
 ### Key Files
 
@@ -198,7 +176,8 @@ No `ts-ingress` chart — deleted; each chart owns its per-app Tailscale Ingress
 - Platform apps: [`gitops/templates/platform/`](../gitops/templates/platform/)
   - `-2-ts-operator.yaml`, `-1-cert-manager.yaml`, `-1-cloudnative-pg.yaml`, `-1-longhorn.yaml`
   - `00-external-secrets.yaml`, `00-velero.yaml`
-  - `01-vault.yaml`, `02-valkey.yaml`, `03-monitoring.yaml`, `03-trivy-operator.yaml`
+  - `01-vault.yaml`, `02-valkey.yaml`, `03-kepler.yaml`, `03-monitoring.yaml`, `03-trivy-operator.yaml`
+  - `04-rancher.yaml`
 - User apps: [`gitops/templates/apps/`](../gitops/templates/apps/) — `03-homepage.yaml`, `05-immich.yaml`, `06-nextcloud.yaml`
 - Helm chart: [`gitops/Chart.yaml`](../gitops/Chart.yaml)
 - Configuration: [`gitops/values.yaml`](../gitops/values.yaml) (prod) and [`gitops/values-dev.yaml`](../gitops/values-dev.yaml) (dev)
@@ -213,7 +192,7 @@ No `ts-ingress` chart — deleted; each chart owns its per-app Tailscale Ingress
 **Complete observability stack:**
 - **Prometheus** — Metrics collection and storage (time-series database)
 - **Grafana** — Dashboard and visualization engine
-- **Loki** — Log aggregation (logs as a dimension, not indexed text) — SingleBinary with S3 (external RustFS) backend and gateway (`monitoring-loki-gateway`)
+- **Loki** — Log aggregation (logs as a dimension, not indexed text) — SingleBinary with filesystem storage on its Longhorn PVC (moved off the RustFS S3 backend on 2026-10-26, ADR-024 amendment) and gateway (`monitoring-loki-gateway`)
 - **Grafana Alloy** — Stateless DaemonSet log collector (`discovery.kubernetes` → `loki.source.kubernetes` → `loki.write` to `http://monitoring-loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push` with `X-Scope-OrgID: fake`). No PVC (WAL disabled, ephemeral `/tmp/alloy`), RBAC auto-created by the alloy chart, **replaces Promtail (deprecated)**
 - **Integration** — Vault metrics, ArgoCD health, Longhorn status; Loki datasource in Grafana with `X-Scope-OrgID` header
 - **Secure Ingress** — All dashboards behind Tailscale zero-trust (per-app Ingress devices, ADR-018)
@@ -236,7 +215,7 @@ Observability is non-negotiable in production:
    - Vault status (sealed/unsealed, replication, lease count)
    - ArgoCD app sync status and drift
    - Longhorn replication and volume usage
-5. **Logs** — Alloy (DaemonSet) discovers pods via Kubernetes API (`discovery.kubernetes` role `pod`), tails logs via `loki.source.kubernetes`, and pushes to Loki via `loki.write` (`/loki/api/v1/push` with `X-Scope-OrgID: fake`). Loki (SingleBinary, S3/RustFS) stores chunks via gateway. No host `varlog` mounts — Alloy uses the API, not the filesystem.
+5. **Logs** — Alloy (DaemonSet) discovers pods via Kubernetes API (`discovery.kubernetes` role `pod`), tails logs via `loki.source.kubernetes`, and pushes to Loki via `loki.write` (`/loki/api/v1/push` with `X-Scope-OrgID: fake`). Loki (SingleBinary, filesystem storage on its Longhorn PVC) stores chunks via gateway. No host `varlog` mounts — Alloy uses the API, not the filesystem.
 6. **Explore & LogQL** — Grafana Explore queries Loki via LogQL; dashboard Logs panels correlate metrics and logs for the same workload
 
 ### Example Dashboard
@@ -248,14 +227,14 @@ Includes:
 - ArgoCD: App health, sync time, missed syncs
 - Kubernetes: Node CPU/memory, pod count, error rates
 - Longhorn: Replica count, rebuild progress, volume usage
-- **Logs (Loki + Alloy):** Explore with LogQL (`{namespace="vault"}` etc.), dashboard Logs panels backed by Alloy-shipped pod logs stored in RustFS S3
+- **Logs (Loki + Alloy):** Explore with LogQL (`{namespace="vault"}` etc.), dashboard Logs panels backed by Alloy-shipped pod logs stored by Loki on its Longhorn PVC
 
 > Alloy is stateless — no PVC, no WAL. RBAC (`ServiceAccount` + `ClusterRole`/`ClusterRoleBinding` for pods/nodes discovery) is created automatically by the `alloy` chart (`rbac.create=true`). It replaces Promtail by design decision.
 
 ### Key Files
 
-- Chart: [`platform/monitoring/Chart.yaml`](../platform/monitoring/Chart.yaml) — dependencies: `loki:7.3.0`, `kube-prometheus-stack:92.11.0`, `alloy:1.14.0`
-- Values: [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml) — Loki SingleBinary + S3 (RustFS), Grafana Loki datasource (`X-Scope-OrgID: fake`), Alloy `discovery.kubernetes`/`loki.source.kubernetes`/`loki.write` pipeline
+- Chart: [`platform/monitoring/Chart.yaml`](../platform/monitoring/Chart.yaml) — dependencies: `loki`, `kube-prometheus-stack`, `alloy` (versions pinned in `Chart.yaml`)
+- Values: [`platform/monitoring/values.yaml`](../platform/monitoring/values.yaml) — Loki SingleBinary + filesystem storage on Longhorn (since 2026-10-26), Grafana Loki datasource (`X-Scope-OrgID: fake`), Alloy `discovery.kubernetes`/`loki.source.kubernetes`/`loki.write` pipeline
 - Templates: [`platform/monitoring/templates/`](../platform/monitoring/templates/)
   - Prometheus config: `prometheus-configmap.yaml`
   - Grafana datasources: `grafana-datasources.yaml`
@@ -281,7 +260,7 @@ Includes:
 2. **Disk Assignment** — Each node has a `longhorn-disk` directory
 3. **Replication** — Longhorn creates replicas across nodes (`defaultReplicaCount: 1` on this single-node lab)
 4. **PVC Binding** — Applications claim storage via `PersistentVolumeClaim`
-5. **Wave -1 Deployment** — Longhorn is deployed before the data layer so storage is ready
+5. **Storage first** — Longhorn is deployed before the data layer so storage is ready
 
 **CSI Readiness Gate:**
 ```yaml
@@ -299,35 +278,33 @@ podSpec:
 **What it is:** External S3-compatible object storage running outside the cluster.
 
 **Why it matters:**
-- Log aggregation backend (Loki stores logs in S3)
-- Backup destination (Velero, `daily-full` running to `velero-homelab` — restore drill deferred to v2.0)
+- Backup destination (Velero, `daily-full` running to `velero-homelab` — restore drill deferred to v2.0). Loki no longer stores logs here: it moved to filesystem storage on its Longhorn PVC on 2026-10-26 (ADR-024 amendment), so the `loki` bucket is abandoned, not a migration source
 - Application object storage (photos, documents, etc.)
 - S3 API compatibility — works with any S3 client library
 
 **How it works:**
 1. **Deployment** — Runs in a TrueNAS VM (6 GiB RAM / 6 vCPU) on the same mini PC, outside the k3s cluster
 2. **S3 API** — Exposes S3-compatible endpoint at `rustfs.lonk-mirfak.ts.net`
-3. **Credentials** — SOPS + age in git (Velero, CNPG, Loki S3 credentials; ADR-017 — Vault is paused)
+3. **Credentials** — SOPS + age in git (Velero and CNPG S3 credentials; ADR-017 — Vault is paused)
 4. **Applications** — Use standard S3 client (boto3, AWS SDK) with cluster endpoint
 
-### Integration: Loki + RustFS
+### Integration: Velero + RustFS (and where Loki lives now)
+
+Velero is the remaining RustFS consumer: its BackupStorageLocation targets the `velero-homelab` bucket through the tailnet FQDN (see [`platform/velero/values.yaml`](../platform/velero/values.yaml)). Loki, by contrast, no longer touches S3 — since the 2026-10-26 cutover it stores chunks and rules on local filesystem storage (its Longhorn PVC at `/var/loki`), which also removed the RustFS credentials from the monitoring chart:
 
 ```yaml
-# Loki writes logs to RustFS S3 backend
+# platform/monitoring/values.yaml — current Loki storage
 loki:
-  config:
-    storage_config:
-      s3:
-        endpoint: rustfs.lonk-mirfak.ts.net
-        s3forcepathstyle: true
-        insecure: true
-        access_key_id: ${RUSTFS_ACCESS_KEY}
-        secret_access_key: ${RUSTFS_SECRET_KEY}
+  storage:
+    type: filesystem
+    filesystem:
+      chunks_directory: /var/loki/chunks
+      rules_directory: /var/loki/rules
 ```
 
 ### Key Files
 
-- Longhorn deployment: [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) (wave -1, CSI-gated)
+- Longhorn deployment: [`gitops/templates/platform/-1-longhorn.yaml`](../gitops/templates/platform/-1-longhorn.yaml) (CSI-gated)
 - ADR: [ADR-005: Longhorn Back to GitOps](./adrs/005-longhorn-back-to-gitops.md)
 
 ---
@@ -342,8 +319,8 @@ loki:
 
 1. **Validates prerequisites** — Cluster running, ArgoCD installed, kubeconfig accessible
 2. **Deploys root App-of-Apps** — Single `kubectl apply` of the root ArgoCD application
-3. **Applies encrypted secrets** — SOPS + age via `bootstrap/init-sops.sh` (ADR-017: Vault is paused, not deleted; the Vault init/auth path runs only when re-enabled)
-4. **Waits for readiness** — Wave gates: cert-manager/Longhorn/velero healthy before the next wave (`sync-only` leaves need only `Synced`)
+3. **Ensures the Velero credentials Secret exists** — `ensureVeleroCredentials()` creates an ephemeral `velero/cloud-credentials` Secret from the `AWS_*` env when the SOPS-managed one is missing. Encrypted secrets themselves are applied out-of-band by `bootstrap/init-sops.sh`, which the `just init-prod` wrapper runs first (`just secrets-apply`); Vault bootstrap lives in `platform/vault/scripts/bootstrap-vault.sh` and runs only when Vault is re-enabled (ADR-017)
+4. **Waits for readiness** — Health gates: cert-manager/Longhorn/velero healthy before later apps sync (`sync-only` leaves need only `Synced`)
 5. **Status report** — Shows which apps are deploying and health status
 
 **Idempotency:**
@@ -378,7 +355,7 @@ loki:
 
 - Bootstrap script: [`bootstrap/init-gitops.sh`](../bootstrap/init-gitops.sh)
 - Root app definition: [`gitops/templates/root-prod-app.yaml`](../gitops/templates/root-prod-app.yaml)
-- Vault init logic: Inside the bootstrap script (search for `vault_init`); only runs when Vault is re-enabled (ADR-017)
+- Vault init logic: [`platform/vault/scripts/bootstrap-vault.sh`](../platform/vault/scripts/bootstrap-vault.sh) (`just vault-init`); only runs when Vault is re-enabled (ADR-017). SOPS secrets application: [`bootstrap/init-sops.sh`](../bootstrap/init-sops.sh) via `just secrets-apply`, run by the `init-prod` wrapper before `init-gitops.sh`
 - Documentation: [`docs/getting-started.md`](./getting-started.md)
 
 ---

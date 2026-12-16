@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide provides the steps to initialize the Homelab GitOps environment, including the setup of encrypted secrets (SOPS + age — [ADR-017](adrs/017-vault-paused-sops-default.md)). **ArgoCD is NOT installed here** — it is a cluster prerequisite. **Longhorn** is deployed by this repo itself as a wave -1 platform app with a CSI readiness gate, so no storage needs to be pre-installed.
+This guide provides the steps to initialize the Homelab GitOps environment, including the setup of encrypted secrets (SOPS + age — [ADR-017](adrs/017-vault-paused-sops-default.md)). **ArgoCD is NOT installed here** — it is a cluster prerequisite. **Longhorn** is deployed by this repo itself as a platform app with a CSI readiness gate, so no storage needs to be pre-installed.
 
 ## Prerequisites
 
@@ -26,10 +26,10 @@ just init-dev
 > The raw scripts are also available at `./bootstrap/init-gitops.sh [prod|dev]` if you prefer running them directly. Use `--check` for a read-only verification or `--force` to reapply the root Application.
 
 > [!IMPORTANT]
-> The cluster must have **ArgoCD** installed **before** running the bootstrap. Longhorn is deployed by this repo as a wave -1 App-of-Apps app with a CSI readiness gate — the bootstrap script does not install ArgoCD or any storage component.
+> The cluster must have **ArgoCD** installed **before** running the bootstrap. Longhorn is deployed by this repo as an App-of-Apps platform app with a CSI readiness gate — the bootstrap script does not install ArgoCD or any storage component.
 
 > [!NOTE]
-> **Wave ordering and idempotency:** Platform apps are plain `Application` resources in `gitops/templates/` ordered by `argocd.argoproj.io/sync-wave`: wave `-2` ts-operator → wave `-1` cert-manager/cloudnative-pg/longhorn → wave `0` external-secrets/velero → wave `1` vault (gated off by default, ADR-017) → wave `2` valkey (`healthy`) → wave `3` monitoring/trivy-operator/kepler/homepage (`sync-only`) → wave `5` immich → wave `6` nextcloud (user apps, `sync-only`). The default `wave-policy: healthy` makes each wave wait for `Synced + Healthy` (custom Application health Lua, ADR-006), matching Flux `dependsOn` semantics; `sync-only` leaves need only `Synced`. Bootstrap is idempotent — if the root `Application` already exists the script skips reapply and acts as a status verifier. Because `monitoring` is a `sync-only` leaf, application waves do not wait for it to become healthy.
+> **Wave ordering and idempotency:** Platform apps are plain `Application` resources in `gitops/templates/` ordered by `argocd.argoproj.io/sync-wave` (see `gitops/templates/platform/` + `apps/`; filenames are prefixed with the wave). The default `wave-policy: healthy` makes each wave wait for `Synced + Healthy` (custom Application health Lua, ADR-006), matching Flux `dependsOn` semantics; `sync-only` leaves need only `Synced`. Bootstrap is idempotent — if the root `Application` already exists the script skips reapply and acts as a status verifier. Because `monitoring` is a `sync-only` leaf, application waves do not wait for it to become healthy.
 
 > [!TIP]
 > Working with AI coding agents? [`docs/devcontainer.md`](devcontainer.md) describes an optional Podman devcontainer that mounts masked secrets and a read-only production ServiceAccount (`just dev-up`). Bootstrap works the same from inside it.
@@ -104,6 +104,6 @@ This repo ships a `.pre-commit-config.yaml` with fast local checks. Enable it on
 - `inline-image-convention` (local hook) — fails fast on split `repository:` + `tag:` blocks in staged `values*.yaml`; use inline `image: "repo:tag@sha256:…"` so Renovate Manager 1 keeps tracking the ref. Same check runs in CI as `just validate-images`.
 - `check-yaml` / `check-json` (`pre-commit-hooks`) — syntax check staged YAML/JSON files, replacing the old custom sanity loops.
 - `yamllint` (`-c .yamllint.yaml`) — style lint for staged YAML.
-- `shellcheck` (binary download, no system dependency) — lint staged shell scripts.
+- `shellcheck` — lint staged shell scripts. Uses a system `shellcheck` when installed (install via `apt install shellcheck` / `brew install shellcheck`); when absent the hook warns and soft-skips locally, while CI installs it and fails on findings (`SCRIPTS_STRICT=1`).
 
 Helm templates (`(platform|apps|gitops)/*/templates/`, `platform/longhorn/charts/`) are excluded from `check-yaml`/`yamllint` — they contain Go sprig (`{{ }}`), which is not valid YAML; `helm lint` owns them. Hook revs are bumped automatically by Renovate's `pre-commit` manager.
