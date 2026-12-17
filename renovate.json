@@ -115,6 +115,13 @@
       "groupName": "postgresql (manual review)",
       "groupSlug": "postgresql-manual",
       "automerge": false
+    },
+    {
+      "description": "Immich runs the vchord extension (image ghcr.io/tensorchord/vchord-scratch:pg18-v1.1.1, built for PG18). A Postgres major bump (18 -> 19) makes the target postmaster fail to load vchord.so and leaves immich-database down (2026-12-14 outage). Never propose Postgres major updates for Immich until its extension image is upgraded alongside the operand; PG18 minor/patch updates remain enabled. Checklist: docs/immich-postgres-upgrade.md; guard: scripts/check-immich-pg-guard.sh.",
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "matchFileNames": ["apps/immich/values.yaml"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

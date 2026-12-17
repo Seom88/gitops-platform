@@ -12,7 +12,7 @@ maintainers:
     url: https://github.com/Seom88
 dependencies:
   - name: tailscale-operator
-    version: 1.106.4
+    version: 1.106.6
     repository: https://pkgs.tailscale.com/helmcharts
   - name: cilium-policy-lib
     version: 0.1.0

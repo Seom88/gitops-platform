@@ -349,6 +349,7 @@ validate:
     @just validate-dev-kubeconfig
     @just validate-render-negatives
     @just validate-renovate-extraction
+    @just validate-immich-pg-guard
     @echo "✅ validate: all checks passed"
 
 # Validate GitOps App-of-Apps chart (lint + render prod/dev)
@@ -430,6 +431,10 @@ validate-render-negatives:
 # Renovate extraction overlap: regex managers must not double-extract values files — mirrors CI validate job
 validate-renovate-extraction:
     ./scripts/check-renovate-extraction.sh
+
+# Immich Postgres major must match vchord extension major and keep the Renovate major block — mirrors CI validate job
+validate-immich-pg-guard:
+    ./scripts/check-immich-pg-guard.sh
 
 # Kepler Cilium policy completeness (apiserver egress, kubelet, probe + scrape ports) — mirrors CI validate job
 validate-kepler:

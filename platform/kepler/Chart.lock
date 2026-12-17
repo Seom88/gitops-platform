@@ -1,9 +1,9 @@
 dependencies:
 - name: kepler
   repository: oci://quay.io/sustainable_computing_io/charts
-  version: 0.14.0
+  version: 0.14.3
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:0e4cff1a2f66eb866fb2b4ea681fa0e9269017ef17827d05de6d5ac9819ea735
-generated: "2026-12-13T01:40:04.104195966Z"
+digest: sha256:735954df8fc97d8a6f97f7aadef24e828e8147893647adf8d3da61ecfea891b8
+generated: "2026-12-16T05:41:21.263184248Z"

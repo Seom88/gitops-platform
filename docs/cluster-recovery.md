@@ -143,7 +143,7 @@ metadata:
   namespace: immich
 spec:
   instances: 2
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   bootstrap:
     recovery:
       source: barman-recovery
@@ -177,7 +177,7 @@ spec:
     size: 2Gi
 ```
 
-Two differences from Git, both mandatory:
+Two differences from Git, both mandatory (plus the `vchord` PG18 pin and future PG19 checklist in [Immich PostgreSQL major upgrade](./immich-postgres-upgrade.md)):
 
 - **`bootstrap.recovery` + `externalClusters`** — the recovery. `serverName` = original name. On version drift see `kubectl explain cluster.spec.externalClusters`.
 - **No `plugins:` WAL-archiver section.** A recovery archiving to the same store + serverName stalls at `Setting up primary` (`Expected empty archive`). It recovers read-only; step 6 re-adds it from Git. Never use `cnpg.io/skipEmptyWalArchiveCheck`.
