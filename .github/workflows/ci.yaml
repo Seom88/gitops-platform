@@ -131,3 +131,6 @@ jobs:
 
       - name: Renovate extraction overlap (no double-extracted deps)
         run: ./scripts/check-renovate-extraction.sh
+
+      - name: Immich Postgres/vchord major guard + Renovate reminder
+        run: ./scripts/check-immich-pg-guard.sh

@@ -105,7 +105,7 @@ cnpg:
   instances: 2
   # Pinned to PG18 until the vchord extension image supports PG19 (currently
   # pg18-v1.1.1). Renovate excludes Postgres major bumps for this file; see
-  # the immich exception in renovate.json.
+  # the immich exception in renovate.json and docs/immich-postgres-upgrade.md.
   imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   storage:
     class: longhorn-cnpg
