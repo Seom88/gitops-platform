@@ -146,7 +146,7 @@ nextcloud:
   # Digest-pinned. The chart builds the ref as registry/repository:tag with no
   # digest field, so the digest travels inside tag; inline map keeps
   # `just validate-images` happy (no split repository:/tag: lines).
-  image: { registry: docker.io, repository: library/nextcloud, tag: 35.0.4-apache@sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60 }
+  image: { registry: docker.io, repository: library/nextcloud, tag: 35.0.4-apache@sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc }
 
   # Wave 2: this Deployment reads the CNPG-generated `nextcloud-database-app`
   # Secret (Cluster at wave 1). Without the delay, ArgoCD applies the Deployment
