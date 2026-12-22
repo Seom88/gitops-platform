@@ -1,7 +1,7 @@
 # Digest-pinned (fail-closed Trivy gate): refresh with
 # skopeo inspect docker://docker.io/valkey/valkey:9.1.2-alpine | jq -r .Digest
 # Tag stays for Renovate (docker datasource bumps tag+digest together).
-image: docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+image: docker.io/valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
 
 # Cilium policies: dns + egress via platform/cilium-policy-lib (ADR-014); the
 # ingress stays hand-written below because it is templated from .Values.consumers
