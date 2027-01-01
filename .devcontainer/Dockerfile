@@ -189,7 +189,7 @@ RUN set -eu \
     && trivy --version
 
 # python
-COPY --from=ghcr.io/astral-sh/uv:0.13.16 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 ENV PYTHONPYCACHEPREFIX=/home/vscode/.cache/pycache
 
 ENV VIRTUAL_ENV=/opt/venv \
