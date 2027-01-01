@@ -4,7 +4,7 @@ dependencies:
   version: 7.8.0
 - name: kube-prometheus-stack
   repository: https://prometheus-community.github.io/helm-charts
-  version: 96.11.0
+  version: 96.11.1
 - name: alloy
   repository: https://grafana.github.io/helm-charts
   version: 1.17.0
@@ -14,5 +14,5 @@ dependencies:
 - name: cilium-policy-lib
   repository: file://../cilium-policy-lib
   version: 0.1.0
-digest: sha256:87b111a478f320d16cc4e9d475dafaf18272e5c811687d88276838a946feeee1
-generated: "2026-12-30T00:27:51.074809409Z"
+digest: sha256:eefaa4413bf60d6b891e6f5894ddad1da77575f03327e7b3e35a74af6624b83c
+generated: "2027-01-01T01:35:57.487617504Z"
